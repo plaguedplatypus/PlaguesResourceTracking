@@ -659,6 +659,10 @@ select:disabled {
     border-top: 1px solid var(--border2);
 }
 
+.item-row.has-goal :is(.item-settings-panel, .item-stats) {
+    margin-inline: 3px;
+}
+
 .item-settings-panel {
     overflow: hidden;
 }

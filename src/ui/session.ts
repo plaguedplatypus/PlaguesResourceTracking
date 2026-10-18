@@ -103,7 +103,7 @@ export function getHistoryDays(): HistoryDays {
   return daysKept;
 }
 
-export function setHistoryDays(value: number): void {
+export function setHistoryDays(value: HistoryDays): void {
   const days = normalizeHistoryDays(value);
   if (days === daysKept) return;
   daysKept = days;
@@ -133,7 +133,7 @@ export function getActivityExport(): Activity {
   return JSON.parse(JSON.stringify(activity)) as Activity;
 }
 
-export function importActivity(value: unknown, days: number): void {
+export function importActivity(value: unknown, days: HistoryDays): void {
   const imported = parseActivity(value);
   if (!imported) throw new Error("Invalid activity data");
   daysKept = normalizeHistoryDays(days);
@@ -265,17 +265,21 @@ function nextDay(time: number): number {
 
 function trimDays(): boolean {
   let changed = false;
-  const cutoff = new Date();
-  cutoff.setHours(0, 0, 0, 0);
-  cutoff.setDate(cutoff.getDate() - daysKept + 1);
-  const first = dayKey(cutoff.getTime());
+  const today = dayKey(Date.now());
+  let first: string | undefined;
+  if (daysKept !== "forever") {
+    const cutoff = new Date();
+    cutoff.setHours(0, 0, 0, 0);
+    cutoff.setDate(cutoff.getDate() - daysKept + 1);
+    first = dayKey(cutoff.getTime());
+  }
   for (const date of Object.keys(activity.days)) {
-    if (date < first || date > dayKey(Date.now())) {
+    if ((first && date < first) || date > today) {
       delete activity.days[date];
       changed = true;
     }
   }
-  if (activity.lastRun && dayKey(activity.lastRun.startedAt) < first) {
+  if (first && activity.lastRun && dayKey(activity.lastRun.startedAt) < first) {
     activity.lastRun = undefined;
     changed = true;
   }

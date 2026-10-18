@@ -51,7 +51,7 @@ type Actions = {
   setSkillVisible(skill: TrackableSkill, visible: boolean): void;
   toggleUnknownSection(): void;
   setTrackerSize(value: number, persist: boolean): void;
-  setHistoryDays(days: number): void;
+  setHistoryDays(days: HistoryDays): void;
   exportData(): void;
   importData(file: File): void;
   showPatchNotes(targetDocument: Document): void;
@@ -348,8 +348,10 @@ export function createSettingsWindow(
       actions.setTrackerSize(Number(trackerSize.value), true);
     });
     doc.querySelector(".settings-history-days")?.addEventListener("change", (event) => {
-      const days = Number((event.target as HTMLSelectElement).value);
-      if (days < actions.getState().historyDays) {
+      const choice = (event.target as HTMLSelectElement).value;
+      const days: HistoryDays = choice === "forever" ? "forever" : choice === "90" ? 90 : 30;
+      const current = actions.getState().historyDays;
+      if (days !== "forever" && (current === "forever" || days < current)) {
         requestConfirmation(doc, {
           title: "Shorten daily history?",
           message: `Saved days older than ${days} days will be removed.`,
@@ -677,6 +679,7 @@ function markup(): string {
                 <select class="settings-history-days">
                   <option value="30">30 days</option>
                   <option value="90">90 days</option>
+                  <option value="forever">Forever</option>
                 </select>
               </label>
               <div class="settings-data-actions">

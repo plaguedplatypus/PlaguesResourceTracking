@@ -37,7 +37,7 @@ export type SkillSelection = Record<TrackableSkill, boolean>;
 export type SortMode = "recent" | "alpha" | "count";
 export type CountPosition = "right" | "left";
 export type ItemDisplay = "list" | "card";
-export type HistoryDays = 30 | 90;
+export type HistoryDays = 30 | 90 | "forever";
 
 export type SaveData = {
   chat?: string;
@@ -97,6 +97,7 @@ export function normalizeTrackerSize(value: unknown): number {
 }
 
 export function normalizeHistoryDays(value: unknown): HistoryDays {
+  if (value === "forever") return value;
   return value === 90 ? 90 : historyDaysDefault;
 }
 
