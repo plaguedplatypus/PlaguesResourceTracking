@@ -1,0 +1,11 @@
+# Changelog
+
+### Fixes
+
+- Fixed Find Chat missing the chatbox when RuneScape displays a wider Public Chat label.
+- Fixed missed catches and porter deposits when RuneScape displays 14pt chat with 17-pixel line spacing.
+- Fixed the reader skipping a fully visible message at the top of the chatbox.
+
+## 1.16
+
+- Documented chat OCR, poll updates, session timing, and price-cache behavior for maintainers.

@@ -329,6 +329,7 @@ function readDialogBox() {
   markSeenMessage(result.rawText);
 }
 
+// Batch tracker saves and renders per poll. Record session gains as each message is processed.
 function createPollTransaction() {
   let data: SaveData | null = null;
   let dirty = false;
@@ -1208,7 +1209,6 @@ function setTrackerSize(value: number, persist: boolean) {
   settingsWindow.refresh();
 }
 
-// Hide invention filters when not on invention tab
 function updateInventionFilterUi() {
   if (!inventionFilters) return;
 

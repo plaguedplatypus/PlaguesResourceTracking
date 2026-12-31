@@ -1,3 +1,4 @@
+// Owns session timing, daily history, and the price cache used by session totals and exports.
 import { getUpdateId } from "../tracking/SkillTracker";
 import { getSaveData, historyDaysDefault, normalizeHistoryDays, saveSetting, type HistoryDays } from "../trackerData";
 import "./session.css";
@@ -56,6 +57,8 @@ const appName = "ResourceTracker";
 const sessionId = appName + "_Session";
 const priceCacheId = appName + "_PriceCache";
 const priceCacheDurationMs = 24 * 60 * 60 * 1000;
+// Count up to 30 seconds of active time after a gain.
+// End the run after 30 minutes without a gain or at local midnight.
 const activeGapMs = 30 * 1000;
 const runGapMs = 30 * 60 * 1000;
 const heartbeatMs = 5 * 1000;
@@ -694,6 +697,7 @@ async function fetchItemPrice(item: string): Promise<number | null> {
   return typeof first?.price === "number" ? first.price : null;
 }
 
+// Returns undefined for missing or expired entries and null when a lookup produced no price.
 export function getCachedPrice(item: string): number | null | undefined {
   if (isCoinsItem(item)) return 1;
   const entry = loadPriceCache()[getPriceId(item)];

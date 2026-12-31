@@ -1,3 +1,4 @@
+// Finds RuneScape chatboxes and assembles OCR lines into messages for the tracker.
 import * as a1lib from "alt1/base";
 import { ImgRef, ImgRefData } from "alt1/base";
 import * as OCR from "alt1/ocr";
@@ -6,6 +7,7 @@ import chat10pt from "./chat_10pt.json";
 import chat12pt from "./chat_12pt.json";
 import chat14pt from "./chat_14pt.json";
 import chat16pt from "./chat_16pt.json";
+import chat17px from "./chat_17px.json";
 import type { ChatboxType } from "./chatTypes";
 import { isKnownMaterial, MaterialSuffix } from "../invention/components";
 import { isExplicitMaterialEntry } from "../invention/InventionParser";
@@ -25,6 +27,8 @@ let fonts: FontSetting[] = [
 	{ name: "12pt", lineheight: 16, dy: -3, def: chat12pt as OCR.FontDefinition },
 	{ name: "14pt", lineheight: 18, dy: -3, def: chat14pt as OCR.FontDefinition },
 	{ name: "16pt", lineheight: 21, dy: -4, def: chat16pt as OCR.FontDefinition },
+	// The same 14pt setting can also render different glyphs on 17-pixel rows.
+	{ name: "14pt", lineheight: 17, dy: -3, def: chat17px as OCR.FontDefinition },
 ];
 
 const imgs = webpackImages({
@@ -43,6 +47,7 @@ const imgs = webpackImages({
 
 const chatimgs = webpackImages({
 	public: require("../../node_modules/alt1/src/chatbox/imgs/publicchat.data.png"),
+	publicWide: require("./imgs/publicChatWide.data.png"),
 	private: require("../../node_modules/alt1/src/chatbox/imgs/privatechat.data.png"),
 	clan: require("../../node_modules/alt1/src/chatbox/imgs/clanchat.data.png"),
 	guestclan: require("../../node_modules/alt1/src/chatbox/imgs/guestclan.data.png"),
@@ -54,13 +59,14 @@ const chatimgs = webpackImages({
 
 const chatmap: { [key in keyof typeof chatimgs.raw]: ChatboxType } = {
 	public: "main",
+	publicWide: "main",
 	private: "private",
 	clan: "cc",
 	guestclan: "gcc",
 	friends: "fc",
 	group: "gc",
 	groupironman: "gimc",
-	privateRecent: "private", // needs to be last to not mess with the buf
+	privateRecent: "private",
 };
 const trackerColors: readonly OCR.ColortTriplet[] = [
 	[255, 255, 255],
@@ -192,6 +198,7 @@ export default class ChatBoxReader {
 		return { text: ctx.text, fragments: ctx.fragments, basey: ctx.baseliney + imgy };
 	}
 
+	// Read visible lines from the bottom up until they overlap the last poll.
 	read(img?: ImgRef | null) {
 		if (!this.pos) { return null; }
 		var box = this.pos.mainbox;
@@ -236,7 +243,10 @@ export default class ChatBoxReader {
 		let hadtimestampless = false;
 		for (var line = 0; true; line++) {
 			var liney = box.line0y - line * this.font.lineheight + this.font.dy;
-			if (liney - this.font.lineheight < 0) {
+			// Once aligned, only the glyph ascent needs to fit above the baseline.
+			// Searching for the left edge also samples the surrounding chat colors.
+			const requiredAbove = box.leftfound ? this.font.def.basey : this.font.lineheight;
+			if (liney < requiredAbove) {
 				newlines = readlines;
 				break;
 			}
@@ -290,14 +300,13 @@ export default class ChatBoxReader {
 		this.overlaplines = this.overlaplines.concat(newlines);
 		if (this.overlaplines.length > this.minoverlap) { this.overlaplines.splice(0, this.overlaplines.length - this.minoverlap); }
 
-		//console.log("Read chat attempt time: " + (Date.now() - t));
-		//for (let a = 0; a < newlines.length; a++) { console.log(newlines[a]); }
 		return newlines;
 	}
 
 	readTracker() {
 		const lines = this.read() ?? [];
 		if (lines.length === 0) {
+			// An unfinished Invention message can gain more text on a later poll.
 			if (!isUnfinishedMaterialMessage(this.pendingMessage)) {
 				const messages = this.pendingMessage ? [{ text: this.pendingMessage }] : [];
 				this.pendingMessage = null;
@@ -371,6 +380,7 @@ export default class ChatBoxReader {
 		return this.simplifyLine(line1) == this.simplifyLine(line2);
 	}
 
+	// Pair chat controls with input labels and locate the left edge for OCR.
 	find(imgornull?: ImgRef) {
 		if (!imgornull) { imgornull = a1lib.captureHoldFullRs(); }
 		if (!imgornull) { return null; }
@@ -395,14 +405,14 @@ export default class ChatBoxReader {
 					botlefts.push({ x: loc.x, y: loc.y - 1, type: chatmap[chat] });
 					matched = true;
 				}
-				//i don't even know anymore some times the bubble is 1px higher (i think it might be java related)
+				// The chat bubble can appear one pixel higher.
 				else if (data.pixelCompare(cimg, 0, 0) != Infinity || data.pixelCompare(cimg, (107 - 102), 0) != Infinity) {
 					loc.y -= 1;
 					botlefts.push({ x: loc.x, y: loc.y, type: chatmap[chat] });
 					matched = true;
 				}
 			}
-			//active chat
+			// Check both rows for the active chat marker when no template matches.
 			if (!matched) {
 				var pixel = img.toData(loc.x, loc.y - 5, 1, 1);
 				var pixel2 = img.toData(loc.x, loc.y - 4, 1, 1);
@@ -410,20 +420,16 @@ export default class ChatBoxReader {
 					loc.y -= 1;
 					botlefts.push({ x: loc.x, y: loc.y, type: "unknown" });
 				}
-				//the weird offset again
 				else if (pixel2.data[0] == 255 && pixel2.data[1] == 255 && pixel2.data[2] == 255) {
 					loc.y -= 2;
 					botlefts.push({ x: loc.x, y: loc.y, type: "unknown" });
-				}
-				else {
-					//console.log("unlinked quickchat bubble " + JSON.stringify(loc));
 				}
 			}
 		});
 		img.findSubimage(imgs.chatLegacyBorder).forEach(loc => {
 			botlefts.push({ x: loc.x, y: loc.y - 1, type: "main" });
 		});
-		// previously activated private chat showing "To"
+		// Also look for the "To" marker left by a previously active private chat.
 		img.findSubimage(chatimgs.privateRecent).forEach(loc => {
 			botlefts.push({ x: loc.x, y: loc.y - 1, type: "private" });
 		});
@@ -493,8 +499,6 @@ export default class ChatBoxReader {
 					group.rect.width += d;
 				}
 			}
-			//alt1.overLayRect(a1lib.mixcolor(255, 255, 255), group.rect.x, group.rect.y, group.rect.width, group.rect.height, 10000, 2);
-			//alt1.overLayTextEx(group.type, a1lib.mixcolor(255, 255, 255), 20, group.rect.x + group.rect.width / 2 | 0, group.rect.y + group.rect.height / 2 | 0, 10000, "", true, true);
 
 			group.line0x = group.botleft == legacyLeft ? 4 : 0;
 			group.line0y = group.rect.height - 12;// 16;//15;//12;//- 15;//-11//- 9;//-10 before mobile interface update
@@ -759,6 +763,7 @@ function groupLines(lines: readonly ChatLine[], state: GroupState) {
 		if (!text) { continue; }
 		const timestamp = getTimestamp(text);
 		if (timestamp) {
+			// A repaint can repeat or extend the unfinished text under the same timestamp.
 			if (
 				timestamp === pendingTimestamp &&
 				isUnfinishedMaterialMessage(pendingMessage) &&
@@ -770,6 +775,7 @@ function groupLines(lines: readonly ChatLine[], state: GroupState) {
 				(isSpiritHeader(pendingMessage) || isMaterialMessage(pendingMessage)) &&
 				isQuantity(stripTimestamp(text))
 			) {
+				// A wrapped reward can repeat its timestamp before the next quantity.
 				pendingMessage = joinContinuation(pendingMessage!, text);
 			} else {
 				flush();

@@ -24,6 +24,7 @@ export function processMessages(
       dependencies.rememberProcessed(message);
     }
   } finally {
+    // Commit any earlier changes even if a later message throws.
     dependencies.commitChanges();
   }
 }
