@@ -18,7 +18,8 @@ Tracked resources are categorized into skill tabs when the chat message or item 
 - Seren Spirits
 
 ### Session Tracking
-- Track your per-hour rate + GP per hour
+- Per/hr and GP/hr use each item's gathering time, just like the item editor.
+- Total GP/hr uses the full session's active time, even when item timers overlap.
 - Track total value of gathered materials that have a GE value.
 
 ### Invention Tracking

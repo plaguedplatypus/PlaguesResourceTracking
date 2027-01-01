@@ -2,6 +2,10 @@
 
 ## 1.17
 
+### Changes
+
+- Session, daily summary and CSV item rates now use each item's gathering time. Total GP/hr still uses overall active time. Older history without item timers keeps its original rates.
+
 ### Additions
 
 - The item editor tracks gathering time separately for each item. Each timer pauses after 30 seconds without gathering that item and resumes when you gather it again.

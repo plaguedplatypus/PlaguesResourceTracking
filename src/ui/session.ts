@@ -16,10 +16,16 @@ type ItemUpdate = {
 
 type Item = {
   count: number;
+  // Older history only recorded the active time of the whole session.
+  activeMs?: number;
   lastUpdated: number;
   displayName: string;
   skill?: string;
   source?: string;
+};
+
+type RunItem = Item & {
+  interval?: { startedAt: number; passive: boolean };
 };
 
 type Summary = {
@@ -32,7 +38,7 @@ type Run = {
   lastGainAt: number;
   seenAt?: number;
   activeMs: number;
-  items: Record<string, Item>;
+  items: Record<string, RunItem>;
   endedAt?: number;
 };
 
@@ -66,9 +72,6 @@ const heartbeatMs = 5 * 1000;
 const msPerHour = 60 * 60 * 1000;
 let daysKept = getSaveData().historyDays ?? historyDaysDefault;
 
-// Editor timing belongs only to the live run. Reloading or importing ends that run.
-const itemActiveMs = new Map<string, number>();
-const itemIntervals = new Map<string, { startedAt: number; passive: boolean }>();
 let activity = loadActivity();
 let sessionRoot: HTMLElement | null = null;
 let refreshApp: (() => void) | null = null;
@@ -129,15 +132,8 @@ export function hasSessionData(): boolean {
     || Boolean(activity.run && Object.keys(activity.run.items).length > 0);
 }
 
-// Discard the live editor intervals along with their run.
-function clearItemTiming(): void {
-  itemActiveMs.clear();
-  itemIntervals.clear();
-}
-
 // Clear the current run, its item rates and saved history.
 export function clearSession(): void {
-  clearItemTiming();
   activity = { version: 2, days: {} };
   saveActivity();
   refreshSession();
@@ -153,7 +149,6 @@ export function getActivityExport(): Activity {
 export function importActivity(value: unknown, days: HistoryDays): void {
   const imported = parseActivity(value);
   if (!imported) throw new Error("Invalid activity data");
-  clearItemTiming();
   daysKept = normalizeHistoryDays(days);
   activity = imported;
   if (activity.run) {
@@ -189,10 +184,10 @@ export function recordSession(updates: ItemUpdate[]): void {
 }
 
 // A reward can arrive between catches, so each interval has its own idle deadline.
-function getItemActiveMs(id: string, now: number): number {
-  const startedAt = itemIntervals.get(id)?.startedAt;
+function getItemActiveMs(item: RunItem, now: number): number {
+  const startedAt = item.interval?.startedAt;
   const elapsedMs = startedAt === undefined ? 0 : Math.max(0, Math.min(now - startedAt, activeGapMs));
-  return (itemActiveMs.get(id) ?? 0) + elapsedMs;
+  return (item.activeMs ?? 0) + elapsedMs;
 }
 
 // Only a gathering gain can renew an item's gathering interval.
@@ -209,12 +204,12 @@ function recordRunGains(run: Run, updates: ItemUpdate[], now: number): void {
   // Settle only the item gained. Other items keep their own 30-second windows.
   for (const update of updates) {
     const id = addItem(run.items, update, now);
-    const previous = itemIntervals.get(id);
+    const item = run.items[id];
     const passive = !isGatheringGain(update);
     // A bonus of the resource being gathered must not restart its idle clock.
-    if (passive && previous && !previous.passive) continue;
-    if (previous) itemActiveMs.set(id, getItemActiveMs(id, now));
-    itemIntervals.set(id, { startedAt: now, passive });
+    if (passive && item.interval && !item.interval.passive) continue;
+    item.activeMs = getItemActiveMs(item, now);
+    item.interval = { startedAt: now, passive };
   }
 }
 
@@ -234,6 +229,7 @@ export function mountSession(
   refreshSession();
 }
 
+// Export the same daily item rates as the table, retaining the day's active_seconds column.
 export function exportSessionCsv(): void {
   settle(Date.now());
   if (!hasSessionData()) return;
@@ -250,10 +246,8 @@ export function exportSessionCsv(): void {
 
   for (const date of Array.from(dates).sort().reverse()) {
     const summary = getDay(date);
-    const hours = getRateHours(summary);
     for (const item of Object.values(summary.items)) {
-      const price = getCachedPrice(item.displayName);
-      const value = typeof price === "number" ? item.count * price : null;
+      const { price, value, perHour, gpHour } = getItemMetrics(item, summary);
       rows.push([
         date,
         titleCase(item.displayName),
@@ -261,10 +255,10 @@ export function exportSessionCsv(): void {
         item.source ?? "",
         item.count,
         Math.round(summary.activeMs / 1000),
-        hours > 0 ? roundCsv(item.count / hours) : "",
+        perHour === null ? "" : roundCsv(perHour),
         typeof price === "number" ? price : "",
         value ?? "",
-        value !== null && hours > 0 ? roundCsv(value / hours) : "",
+        gpHour === null ? "" : roundCsv(gpHour),
       ]);
     }
   }
@@ -347,75 +341,63 @@ function getActiveMs(run: Run, now: number): number {
   return run.activeMs + Math.max(0, Math.min(now - run.lastGainAt, activeGapMs));
 }
 
+// Snapshot each interval at the same instant without advancing live timers on reads.
 function getRun(run: Run, now = Date.now()): Summary {
   const end = run.endedAt ?? Math.min(now, run.lastGainAt + runGapMs, nextDay(run.startedAt));
-  return {
-    activeMs: getActiveMs(run, end),
-    items: run.items,
-  };
+  const activeMs = getActiveMs(run, end);
+  const items: Record<string, Item> = {};
+  for (const [id, item] of Object.entries(run.items)) {
+    const { interval, ...snapshot } = item;
+    snapshot.activeMs = interval ? getItemActiveMs(item, end) : item.activeMs ?? activeMs;
+    items[id] = snapshot;
+  }
+  return { activeMs, items };
 }
 
-// Merge the completed run into daily totals and release its live timing data.
+// Combine counts and durations before calculating rates for items gathered in multiple runs.
+function mergeRun(day: Summary, run: Summary): void {
+  for (const [id, item] of Object.entries(run.items)) {
+    const previous = day.items[id];
+    if (!previous) {
+      day.items[id] = item;
+      continue;
+    }
+    day.items[id] = {
+      ...(item.lastUpdated >= previous.lastUpdated ? item : previous),
+      count: previous.count + item.count,
+      activeMs: (previous.activeMs ?? day.activeMs) + (item.activeMs ?? run.activeMs),
+    };
+  }
+  day.activeMs += run.activeMs;
+}
+
+// Freeze the item intervals before saving the completed run and its daily totals.
 function finishRun(now: number): void {
   const run = activity.run;
   if (!run) return;
   const end = Math.max(run.startedAt, Math.min(now, run.lastGainAt + runGapMs, nextDay(run.startedAt)));
-  run.activeMs = getActiveMs(run, end);
-  run.endedAt = end;
+  const summary = getRun(run, end);
   const date = dayKey(run.startedAt);
   const day = activity.days[date] ?? { activeMs: 0, items: {} };
-  const summary = getRun(run);
-  day.activeMs += summary.activeMs;
-  for (const [id, item] of Object.entries(run.items)) {
-    const previous = day.items[id];
-    if (previous) {
-      previous.count += item.count;
-      if (item.lastUpdated >= previous.lastUpdated) {
-        previous.lastUpdated = item.lastUpdated;
-        previous.displayName = item.displayName;
-        previous.skill = item.skill;
-        previous.source = item.source;
-      }
-    } else {
-      day.items[id] = { ...item };
-    }
-  }
+  mergeRun(day, summary);
   activity.days[date] = day;
-  activity.lastRun = run;
+  activity.lastRun = { ...run, ...summary, endedAt: end };
   activity.run = undefined;
-  clearItemTiming();
   trimDays();
   saveActivity();
   refreshSession();
   refreshApp?.();
 }
 
-function getDay(date: string): Summary {
+// Reuse the live table's snapshot so both tables reflect the same instant.
+function getDay(date: string, liveSummary?: Summary): Summary {
   const saved = activity.days[date];
   const result: Summary = {
     activeMs: saved?.activeMs ?? 0,
-    items: {},
+    items: { ...saved?.items },
   };
-  for (const [id, item] of Object.entries(saved?.items ?? {})) result.items[id] = { ...item };
   const run = activity.run;
-  if (run && dayKey(run.startedAt) === date) {
-    const current = getRun(run);
-    result.activeMs += current.activeMs;
-    for (const [id, item] of Object.entries(current.items)) {
-      const previous = result.items[id];
-      if (previous) {
-        previous.count += item.count;
-        if (item.lastUpdated >= previous.lastUpdated) {
-          previous.lastUpdated = item.lastUpdated;
-          previous.displayName = item.displayName;
-          previous.skill = item.skill;
-          previous.source = item.source;
-        }
-      } else {
-        result.items[id] = { ...item };
-      }
-    }
-  }
+  if (run && dayKey(run.startedAt) === date) mergeRun(result, liveSummary ?? getRun(run));
   return result;
 }
 
@@ -437,21 +419,28 @@ function getSessionRun(): Run | undefined {
   return run && dayKey(run.startedAt) === dayKey(Date.now()) ? run : undefined;
 }
 
-// Session tables and exports continue to use the full summary's active time.
-function getRateHours(summary: Summary): number {
-  return summary.activeMs > 0 ? summary.activeMs / msPerHour : 0;
-}
-
-// Include each item's own unfinished interval, capped at the idle cutoff.
-export function getCurrentItemRate(itemId: string): number | null {
-  const run = getSessionRun();
-  const count = run?.items[itemId]?.count;
-  if (!run || !count) return null;
-
-  const activeMs = getItemActiveMs(itemId, Date.now());
+// Use unrounded rates for the editor's ETA, sorting and value calculations.
+function getItemRate(count: number, activeMs: number): number | null {
   return activeMs > 0 ? count * msPerHour / activeMs : null;
 }
 
+// The editor always follows the live session, independent of the selected history date.
+export function getCurrentItemRate(itemId: string): number | null {
+  const item = getSessionRun()?.items[itemId];
+  if (!item?.count) return null;
+  return getItemRate(item.count, getItemActiveMs(item, Date.now()));
+}
+
+// Legacy rows without item timing retain the day's active time as their denominator.
+function getItemMetrics(item: Item, summary: Summary) {
+  const price = getCachedPrice(item.displayName);
+  const value = typeof price === "number" ? price * item.count : null;
+  const perHour = getItemRate(item.count, item.activeMs ?? summary.activeMs);
+  const gpHour = typeof price === "number" && perHour !== null ? price * perHour : null;
+  return { item, price, value, perHour, gpHour };
+}
+
+// Render the selected summary and the current day's totals when the session tab is open.
 export function refreshSession(): void {
   const root = sessionRoot;
   const viewWindow = root?.ownerDocument.defaultView;
@@ -462,16 +451,15 @@ export function refreshSession(): void {
 
   const doc = root.ownerDocument;
   const summary = getShown();
-  const hours = getRateHours(summary);
   updateChrome(doc, summary);
-  updateTotals(doc, summary, hours);
-  updateRows(doc, summary, hours);
+  updateTotals(doc, summary);
+  updateRows(doc, summary);
   if (view === "run") {
-    const today = getDay(dayKey(Date.now()));
+    const today = getDay(dayKey(Date.now()), summary);
     const total = getTotal(today);
     setText(doc, "session-today-total-value", total.loading ? "..." : formatGp(total.value));
     setText(doc, "session-today-active-time", formatElapsed(today.activeMs));
-    updateRows(doc, today, getRateHours(today), "session-today-items");
+    updateRows(doc, today, "session-today-items");
   }
 }
 
@@ -585,13 +573,16 @@ function getTotal(summary: Summary) {
   return { value, loading };
 }
 
-function updateTotals(doc: Document, summary: Summary, hours: number): void {
+// Item timers overlap, so total GP/hr uses the full summary's active time.
+function updateTotals(doc: Document, summary: Summary): void {
+  const hours = summary.activeMs / msPerHour;
   const total = getTotal(summary);
   setText(doc, "session-total-value", total.loading ? "..." : formatGp(total.value));
   setText(doc, "session-total-gp-hour", total.loading ? "..." : hours > 0 ? formatGp(total.value / hours) : "—");
 }
 
-function updateRows(doc: Document, summary: Summary, hours: number, id = "session-items"): void {
+// Sort by the same item rates shown in the session and daily tables.
+function updateRows(doc: Document, summary: Summary, id = "session-items"): void {
   const table = doc.getElementById(`${id}-table`) as HTMLTableElement;
   const body = doc.getElementById(`${id}-body`) as HTMLTableSectionElement;
   const name: SortTable = id === "session-today-items"
@@ -603,12 +594,7 @@ function updateRows(doc: Document, summary: Summary, hours: number, id = "sessio
       ? sort.direction === "asc" ? "ascending" : "descending" : "none");
   });
 
-  const items = Object.values(summary.items).map((item) => {
-    const price = getCachedPrice(item.displayName);
-    const value = typeof price === "number" ? price * item.count : null;
-    return { item, price, value, perHour: hours > 0 ? item.count / hours : null,
-      gpHour: value !== null && hours > 0 ? value / hours : null };
-  });
+  const items = Object.values(summary.items).map((item) => getItemMetrics(item, summary));
   if (sort) {
     const metric = (entry: typeof items[number]) => {
       if (sort.field === "count") return entry.item.count;
@@ -870,6 +856,7 @@ function parseActivity(value: unknown): Activity | null {
   };
 }
 
+// Freeze older rates against the saved day's duration before later runs add more time.
 function parseSummary(value: unknown): Summary | null {
   if (!value || typeof value !== "object") return null;
   const summary = value as Summary;
@@ -877,11 +864,12 @@ function parseSummary(value: unknown): Summary | null {
     || !summary.items || typeof summary.items !== "object") return null;
   const items: Record<string, Item> = {};
   for (const [id, item] of Object.entries(summary.items)) {
-    if (isItem(item)) items[id] = item;
+    if (isItem(item)) items[id] = { ...item, activeMs: item.activeMs ?? summary.activeMs };
   }
   return { activeMs: summary.activeMs, items };
 }
 
+// Validate saved intervals before recovering a live run from storage or an import.
 function parseRun(value: unknown): Run | null {
   if (!value || typeof value !== "object") return null;
   const run = value as Run;
@@ -889,9 +877,14 @@ function parseRun(value: unknown): Run | null {
     || (run.seenAt !== undefined && !isMs(run.seenAt))
     || (run.endedAt !== undefined && !isMs(run.endedAt))
     || !run.items || typeof run.items !== "object") return null;
-  const items: Record<string, Item> = {};
+  const items: Record<string, RunItem> = {};
   for (const [id, item] of Object.entries(run.items)) {
-    if (isItem(item)) items[id] = item;
+    if (!isItem(item)) continue;
+    const interval = item.interval;
+    if (interval !== undefined && (!interval || !isMs(interval.startedAt)
+      || interval.startedAt < run.startedAt || interval.startedAt > run.lastGainAt
+      || typeof interval.passive !== "boolean")) return null;
+    items[id] = item;
   }
   return { ...run, items };
 }
@@ -900,10 +893,12 @@ function isMs(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0;
 }
 
+// Item timing is optional for records saved before individual timers were stored.
 function isItem(value: unknown): value is Item {
   if (!value || typeof value !== "object") return false;
   const item = value as Item;
   return Number.isSafeInteger(item.count) && item.count >= 0
+    && (item.activeMs === undefined || isMs(item.activeMs))
     && isMs(item.lastUpdated) && typeof item.displayName === "string"
     && (item.skill === undefined || typeof item.skill === "string")
     && (item.source === undefined || typeof item.source === "string");
