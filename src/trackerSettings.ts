@@ -1,5 +1,5 @@
 // Keep the tracker's current preferences separate from temporary editor and menu state.
-import { getSaveData, normalizeProgressColor, normalizeSkillSelection, trackerSizeDefault, type SaveData, type SkillType, type ItemDisplay, type CountPosition } from "./trackerData";
+import { getSaveData, normalizeProgressColor, normalizeSkillSelection, trackerSizeDefault, type SaveData, type TrackedItem, type SkillType, type ItemDisplay, type CountPosition } from "./trackerData";
 
 // Resolve display defaults consistently at startup and after importing a backup.
 function preferences(data: SaveData) {
@@ -30,4 +30,10 @@ export const settings = {
 // Imports preserve the selected tab and sort mode of the running app.
 export function applySavedSettings(data: SaveData): void {
   Object.assign(settings, preferences(data));
+}
+
+// Match the selected skill independently of filters.
+export function isItemInActiveTab(itemData: TrackedItem) {
+  return settings.activeSkillTab === "all" ||
+    (itemData.skill || "other") === settings.activeSkillTab;
 }

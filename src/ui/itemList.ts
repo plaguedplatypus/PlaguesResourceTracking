@@ -1,5 +1,5 @@
 // Render skill-specific groups and tracker rows while preserving the active editor.
-import { settings } from "../trackerSettings";
+import { settings, isItemInActiveTab } from "../trackerSettings";
 import { getSaveData, type SaveData, type TrackedItem, type TrackableSkill, type InternalSkillType } from "../trackerData";
 import { createItemEditor } from "./itemEditor";
 import { escapeAttr, escapeHtml, titleCase } from "./itemLabels";
@@ -49,12 +49,6 @@ function getSkillIconHtml(itemData: TrackedItem) {
 // Identify damaged artefacts for separate grouping.
 function isDamagedArtefact(item: string) {
   return item.toLowerCase().includes("(damaged)");
-}
-
-// Match the selected skill independently of filters.
-export function isItemInActiveTab(itemData: TrackedItem) {
-  return settings.activeSkillTab === "all" ||
-    (itemData.skill || "other") === settings.activeSkillTab;
 }
 
 // Connect the tracker list to the toolbar and its editor.

@@ -1,36 +1,27 @@
+import { createChatPoll } from "./chat/chatPoll";
+import { isItemInActiveTab } from "./trackerSettings";
 import { settings, applySavedSettings } from "./trackerSettings";
-import { createItemList, isItemInActiveTab, filters, type InventionFilter, type ArchFilter } from "./ui/itemList";
+import { createItemList, filters, type InventionFilter, type ArchFilter } from "./ui/itemList";
 import { createManualMenu } from "./ui/manualItemMenu";
 import { titleCase } from "./ui/itemLabels";
-import * as a1lib from "alt1/base";
-import { processInventionMaterials } from "./invention/InventionParser";
 
-import { getUpdateId, parseSkillMessage } from "./tracking/SkillTracker";
-import { isIgnoredMessage } from "./tracking/trackerMessages";
-import { getChatTime, hasSeenMessage, markSeenMessage, rememberGain } from "./tracking/processedMessages";
-import { type SessionGain, clearSession, getActivityExport, getHistoryDays, getLastCompletedGain, hasSession, hasSessionData, importActivity, recordSession, setHistoryDays, } from "./session/sessionTracker";
+import { clearSession, getActivityExport, getHistoryDays, hasSession, hasSessionData, importActivity, setHistoryDays, } from "./session/sessionTracker";
 import { exportSessionCsv } from "./session/csvExport";
 
 import { trackerVersion } from "./updates/updateNotes";
 import { showPatchNotes, } from "./updates/patchNotes";
-import ChatReader, { ChatPosition } from "./chat/ChatReader";
-import { createArtifactReader } from "./dialog/artifactCapture";
-import { processMessages } from "./chatPoll";
 import { createSettingsWindow } from "./ui/Settings";
-import { getSaveData, normalizeProgressColor, normalizeSaveData, normalizeTrackerSize, saveData, saveSetting, type CountPosition, type InternalSkillType, type ItemDisplay, type ItemUpdate, type SaveData, type SkillType, type TrackableSkill, } from "./trackerData";
+import { getSaveData, normalizeProgressColor, normalizeSaveData, normalizeTrackerSize, saveData, saveSetting, type CountPosition, type ItemDisplay, type SkillType, type TrackableSkill, } from "./trackerData";
 
 import "./ui/style.css";
 
 const messageDurationMs = 5000;
 
-const appColor = a1lib.mixColor(67, 188, 188);
 const tabsToggleButton = document.querySelector(".tabs-toggle",) as HTMLElement | null;
 
 const skillTabs = document.querySelector(".skill-tabs") as HTMLElement;
 const skillScrollLeft = document.querySelector(".skill-scroll-left",) as HTMLButtonElement;
 const skillScrollRight = document.querySelector(".skill-scroll-right",) as HTMLButtonElement;
-
-const timestampRegex = /\[\d{2}:\d{2}:\d{2}\]/g;
 
 const appCog = document.querySelector(".app-cog") as HTMLElement;
 const sessionQuickButton = document.querySelector(".session-quick-button",) as HTMLElement | null;
@@ -58,10 +49,6 @@ const archFilters = document.querySelector(".archaeology-filters",) as HTMLEleme
 const archFilterButton = document.querySelector(".archaeology-filter-cycle",) as HTMLElement;
 
 let tabsCollapsed = false;
-const reader = new ChatReader();
-let pendingChatOutline: ChatPosition["mainbox"] | null = null;
-let chatFontState: "waiting" | "ready" = "waiting";
-let activeChatFontName: string | null = null;
 let messageTimer: number | undefined;
 
 const archFilterCycle: ReadonlyArray<{
@@ -90,7 +77,6 @@ const inventionFilterCycle: ReadonlyArray<{
     { filter: "common", label: "Common" },
   ];
 
-const artifactReader = createArtifactReader();
 const inventionMenu = createManualMenu("invention", () => render());
 const divinationMenu = createManualMenu("divination", () => render());
 const hunterMenu = createManualMenu("hunter", () => render());
@@ -100,9 +86,10 @@ const { editor, render } = createItemList(tracker, updateTabToolbar, showMessage
   if (skill === "hunter") hunterMenu.update();
 });
 
+const chat = createChatPoll(render, () => settingsWindow.refresh(), showMessage);
 const settingsWindow = createSettingsWindow({
   getState: () => ({
-    chatTypes: reader.pos?.boxes.map((box) => box.type) || [],
+    chatTypes: chat.chatTypes(),
     selectedChat: getSaveData().chat || "0",
     fishingUsePorters: settings.fishingUsePorters,
     shortInventionNames: settings.shortInventionNames,
@@ -122,8 +109,8 @@ const settingsWindow = createSettingsWindow({
     canExportSession: hasSessionData(),
     version: trackerVersion,
   }),
-  selectChat,
-  findChat: refreshChatboxes,
+  selectChat: chat.selectChat,
+  findChat: chat.findChat,
   clearSession,
   exportSessionCsv,
   togglePorters,
@@ -145,55 +132,10 @@ const settingsWindow = createSettingsWindow({
   showPatchNotes,
 });
 
-window.setTimeout(function () {
-  if (!window.alt1) {
-    render();
-    return;
-  }
-
-  reader.find();
-
-  const findChat = setInterval(function () {
-    if (reader.pos === null) {
-      reader.find();
-      return;
-    }
-
-    clearInterval(findChat);
-    settingsWindow.refresh();
-    selectSavedChat();
-    showSelectedChat(reader.pos);
-    chatFontState = "waiting";
-    activeChatFontName = null;
-    showMessage(getChatFontWaitMessage());
-    render();
-
-    const runReaderPoll = (readerName: "chat" | "dialog", read: () => void) => {
-      try {
-        read();
-      } catch (error) {
-        console.warn(`${readerName} reader failed`, error);
-        if (readerName === "dialog") {
-          artifactReader.reset();
-          return;
-        }
-        showMessage("Tracking read failed. Click Find Chat if tracking stopped.");
-      }
-    };
-
-    setInterval(() => runReaderPoll("chat", readChatbox), 600);
-
-    // Keep both readers at 600 ms, but avoid blocking the UI by running
-    // their synchronous OCR captures in the same interval callback.
-    setTimeout(() => {
-      runReaderPoll("dialog", readDialogBox);
-      setInterval(
-        () => runReaderPoll("dialog", readDialogBox),
-        600,
-      );
-    }, 300);
-  }, 1000);
-}, 50);
+chat.start();
+window.addEventListener("pagehide", event => {
+  if (!event.persisted) chat.stop();
+});
 
 if (window.alt1) {
   alt1.identifyAppUrl("./appconfig.json");
@@ -203,174 +145,6 @@ if (window.alt1) {
     `Alt1 not detected. <a href='${appUrl}'>Add this app to Alt1</a>`,
     true,
   );
-}
-
-// Changing boxes restarts OCR while preserving the session and processed gains.
-function selectChat(value: string) {
-  if (!reader.pos || !reader.pos.boxes[Number(value)]) return;
-
-  if (reader.selectBox(Number(value))) {
-    chatFontState = "waiting";
-    activeChatFontName = null;
-    showMessage(getChatFontWaitMessage());
-  }
-  showSelectedChat(reader.pos);
-
-  saveSetting("chat", value);
-  settingsWindow.refresh();
-}
-
-// Fall back to the first box if the saved selection is unavailable.
-function resolveSavedChat(pos: ChatPosition, savedChat: string | undefined) {
-  const savedIndex = Number(savedChat || "0");
-  return pos.boxes[savedIndex] ? savedIndex : 0;
-}
-
-// Restore the saved chat selection after discovery.
-function selectSavedChat() {
-  const pos = reader.pos;
-  if (!pos) return;
-
-  const data = getSaveData();
-  const index = resolveSavedChat(pos, data.chat);
-  reader.selectBox(index);
-  data.chat = String(index);
-  saveData(data);
-  settingsWindow.refresh();
-}
-
-function showSelectedChat(pos: ChatPosition) {
-  if (!pos || !pos.mainbox) return;
-  if (!pos.mainbox.leftfound) {
-    pendingChatOutline = pos.mainbox;
-    return;
-  }
-
-  pendingChatOutline = null;
-  if (!alt1.permissionOverlay) return;
-
-  alt1.overLayRect(
-    appColor,
-    pos.mainbox.rect.x,
-    pos.mainbox.rect.y,
-    pos.mainbox.rect.width,
-    pos.mainbox.rect.height,
-    2000,
-    3,
-  );
-}
-
-function readDialogBox() {
-  const result = artifactReader.poll();
-  if (!result) return;
-
-  incrementItem(result.item, result.quantity, result.source);
-
-  markSeenMessage(result.rawText);
-}
-
-// Keep gain order and timestamps while committing both trackers once per poll.
-function createPollTransaction() {
-  let data: SaveData | null = null;
-  const gains: SessionGain[] = [];
-  let affectsView = false;
-  const highlightedItems = new Set<string>();
-
-  return {
-    increment(updates: ItemUpdate[], highlightItem?: string, chatLine?: string) {
-      if (updates.length === 0) return;
-
-      data ??= getSaveData();
-      const capturedAt = Date.now();
-      const chatTime = chatLine ? getChatTime(chatLine, capturedAt) : null;
-      if (chatLine && chatTime !== null) {
-        // Older saves have the last session gain but no individual message identities.
-        data.chatHistory ??= { through: getLastCompletedGain(), recent: [] };
-        if (!rememberGain(data.chatHistory, chatLine, chatTime)) return;
-      }
-      const timestamp = chatTime ?? capturedAt;
-      for (const update of updates) {
-        const id = getUpdateId(update);
-        const previous = data.items[id];
-        if (previous && isItemInActiveTab(previous)) affectsView = true;
-        applyItemUpdate(data, id, update, timestamp);
-        const item = data.items[id];
-        if (isItemInActiveTab(item)) affectsView = true;
-      }
-      gains.push({ updates, timestamp });
-      buildHighlightedItems(updates, highlightItem).forEach((item) =>
-        highlightedItems.add(item),
-      );
-    },
-    commit() {
-      if (!data || !gains.length) return;
-      recordSessionSafely(gains);
-      saveData(data);
-      if (affectsView) render(highlightedItems, data);
-    },
-  };
-}
-
-// Process readable lines once, retaining the time of each original chat gain.
-function readChatbox() {
-  const messages = reader.read();
-  const pos = reader.pos;
-  if (
-    pendingChatOutline &&
-    pos?.mainbox === pendingChatOutline &&
-    pos.mainbox.leftfound
-  ) {
-    showSelectedChat(pos);
-  }
-  const selectedFontName = reader.selectedFontName;
-
-  if (!selectedFontName) {
-    if (chatFontState !== "waiting") {
-      chatFontState = "waiting";
-      activeChatFontName = null;
-      showMessage(getChatFontWaitMessage());
-    }
-    return;
-  }
-
-  if (chatFontState !== "ready" || activeChatFontName !== selectedFontName) {
-    chatFontState = "ready";
-    activeChatFontName = selectedFontName;
-    showMessage(`Tracking ${selectedFontName} chat.`);
-  }
-
-  const transaction = createPollTransaction();
-  processMessages(messages, {
-    hasProcessed: hasSeenMessage,
-    processMessage: (message) =>
-      processChatLine(message, transaction.increment),
-    rememberProcessed: markSeenMessage,
-    commitChanges: transaction.commit,
-  });
-}
-
-function getChatFontWaitMessage(): string {
-  return "Waiting for readable 10pt, 12pt, 14pt, or 16pt chat. Change the RuneScape chat font, then click Find Chat.";
-}
-
-// Match the cleaned chat line against tracked drops.
-function processChatLine(
-  chatLine: string,
-  increment: (updates: ItemUpdate[], highlightItem: string, chatLine: string) => void,
-): boolean {
-  const cleanLine = chatLine.replace(timestampRegex, "").trim();
-  if (isIgnoredMessage(cleanLine)) return false;
-
-  const result = processInventionMaterials(cleanLine) ??
-    parseSkillMessage(cleanLine, { fishingUsePorters: settings.fishingUsePorters });
-  if (!result) return false;
-
-  increment(
-    result.updates,
-    result.updates[result.updates.length - 1].item,
-    chatLine,
-  );
-  return true;
 }
 
 function showMessage(text: string, markup = false) {
@@ -387,93 +161,6 @@ function showMessage(text: string, markup = false) {
     message.replaceChildren();
     message.hidden = true;
   }, messageDurationMs);
-}
-
-function ensureItem(data: SaveData, item: string) {
-  if (!data.items[item]) {
-    data.items[item] = {
-      count: 0,
-      goal: null,
-    };
-  }
-}
-
-// Apply one gain to the tracker snapshot shared by this poll.
-function applyItemUpdate(
-  data: SaveData,
-  id: string,
-  update: ItemUpdate,
-  timestamp: number,
-) {
-  ensureItem(data, id);
-
-  const trackedItem = data.items[id];
-  trackedItem.count += update.amount;
-  trackedItem.skill = update.skill;
-  trackedItem.lastUpdated = Math.max(trackedItem.lastUpdated ?? 0, timestamp);
-  if (update.storageId) {
-    trackedItem.displayName = update.item;
-  }
-
-  if (update.colorClass) {
-    trackedItem.colorClass = update.colorClass;
-  }
-
-  if (update.source) {
-    trackedItem.source = update.source;
-  }
-}
-
-// Keep a session failure from preventing the main tracker save.
-function recordSessionSafely(gains: SessionGain[]) {
-  try {
-    recordSession(gains);
-  } catch (error) {
-    console.warn("Session update failed", error);
-  }
-}
-
-function buildHighlightedItems(updates: ItemUpdate[], highlightItem?: string) {
-  const highlightedItems = new Set(updates.map(getUpdateId));
-
-  if (highlightItem) {
-    const highlightedUpdate = updates.find(
-      (update) => update.item === highlightItem,
-    );
-    highlightedItems.add(
-      highlightedUpdate ? getUpdateId(highlightedUpdate) : highlightItem,
-    );
-  }
-
-  return highlightedItems;
-}
-
-// Standalone gains use the same commit path as a chat poll.
-function incrementItems(updates: ItemUpdate[], highlightItem?: string) {
-  const transaction = createPollTransaction();
-  transaction.increment(updates, highlightItem);
-  transaction.commit();
-}
-
-function incrementItem(
-  item: string,
-  amount: number = 1,
-  skill: InternalSkillType = "other",
-  colorClass?: string,
-  source?: string,
-) {
-  incrementItems(
-    [
-      {
-        item,
-        amount,
-        skill,
-        colorClass,
-        source,
-      },
-    ],
-    item,
-  );
 }
 
 function updateTabsCollapsedUi() {
@@ -836,28 +523,6 @@ function cycleSortMode() {
   saveSetting("sortMode", settings.sortMode);
 
   render();
-}
-
-// Rediscover the current layout without clearing processed chat history.
-function refreshChatboxes() {
-  if (!window.alt1) return;
-
-  pendingChatOutline = null;
-  chatFontState = "waiting";
-  activeChatFontName = null;
-
-  const found = reader.find() as ChatPosition | null;
-
-  if (!found || found.boxes.length === 0) {
-    showMessage("No chatbox found.");
-    return;
-  }
-
-  settingsWindow.refresh();
-  selectSavedChat();
-
-  showSelectedChat(found);
-  showMessage(getChatFontWaitMessage());
 }
 
 function clearTab() {
