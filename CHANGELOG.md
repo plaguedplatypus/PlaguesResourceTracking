@@ -4,6 +4,8 @@
 
 ### Fixes
 
+- Fixed missed catches, bank deposits, and Seren spirit rewards when RuneScape displays 16pt chat with 20-pixel line spacing.
+- Fixed misread orange and green fishing urn messages in this 16pt layout.
 - Fixed missed catches, bank deposits, and Seren spirit rewards when RuneScape renders 12pt chat differently on 1440p displays.
 - Fixed missed catches and porter deposits when RuneScape displays 10pt chat with 13-pixel line spacing.
 - Fixed Find Chat missing the chatbox when RuneScape displays a wider Public Chat label.

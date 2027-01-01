@@ -10,6 +10,7 @@ import chat16pt from "./chat_16pt.json";
 import chat13px from "./chat_13px.json";
 import chat16px from "./chat_16px.json";
 import chat17px from "./chat_17px.json";
+import chat20px from "./chat_20px.json";
 import type { ChatboxType } from "./chatTypes";
 import { isKnownMaterial, MaterialSuffix } from "../invention/components";
 import { isExplicitMaterialEntry } from "../invention/InventionParser";
@@ -33,6 +34,7 @@ let fonts: FontSetting[] = [
 	{ name: "10pt", lineheight: 13, dy: -2, def: chat13px as OCR.FontDefinition },
 	{ name: "12pt", lineheight: 16, dy: -3, def: chat16px as OCR.FontDefinition },
 	{ name: "14pt", lineheight: 17, dy: -3, def: chat17px as OCR.FontDefinition },
+	{ name: "16pt", lineheight: 20, dy: -4, def: chat20px as OCR.FontDefinition },
 ];
 
 const imgs = webpackImages({
@@ -79,6 +81,7 @@ const trackerColors: readonly OCR.ColortTriplet[] = [
 	[0, 255, 0],
 	[67, 188, 188],
 	[245, 135, 55],
+	[255, 140, 56],
 	[255, 128, 0],
 	[235, 119, 3],
 	[255, 165, 0],
@@ -86,6 +89,7 @@ const trackerColors: readonly OCR.ColortTriplet[] = [
 	[57, 182, 26],
 	[60, 183, 30],
 	[51, 197, 20],
+	[51, 199, 20],
 	[59, 181, 20],
 	[59, 181, 30],
 	[59, 176, 30],
