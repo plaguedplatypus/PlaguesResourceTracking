@@ -3,17 +3,17 @@ import { getSaveData, saveData, type SaveData } from "../trackerData";
 import { getInventionOption } from "../invention/components";
 import { getOptions as getDivinationOptions } from "../tracking/divination";
 import { getOptions as getHunterOptions, groups as hunterGroups } from "../tracking/hunter";
-import { filters } from "./itemList";
+import type { InventionFilter } from "./itemList";
 import { titleCase } from "./itemLabels";
 
 type ManualSkill = "invention" | "divination" | "hunter";
 type Option = { item: string; source: string; colorClass?: string };
 
 // Keep skill-specific filters, group names and source identifiers from each catalog.
-function available(skill: ManualSkill, data: SaveData): Option[] {
+function available(skill: ManualSkill, data: SaveData, filter: InventionFilter): Option[] {
   if (skill === "invention") {
     return getInventionOption().filter(option =>
-      (filters.inventionFilter === "all" || option.filter === filters.inventionFilter) &&
+      (filter === "all" || option.filter === filter) &&
       !data.items[option.item]);
   }
   const tracked = new Set(Object.keys(data.items).map(item => item.toLowerCase()));
@@ -40,7 +40,11 @@ function positionAddMenu(menu: HTMLElement) {
 }
 
 // Each menu owns its open state and delegated buttons for the app lifetime.
-export function createManualMenu(skill: ManualSkill, render: () => void) {
+export function createManualMenu(
+  skill: ManualSkill,
+  render: () => void,
+  currentFilter: () => InventionFilter = () => "all",
+) {
   const toggle = document.querySelector<HTMLButtonElement>("." + skill + "-add-button")!;
   const menu = document.querySelector<HTMLElement>("." + skill + "-add-menu")!;
   const invention = skill === "invention";
@@ -63,7 +67,7 @@ export function createManualMenu(skill: ManualSkill, render: () => void) {
   }
 
   function update() {
-    const options = available(skill, getSaveData());
+    const options = available(skill, getSaveData(), currentFilter());
     menu.replaceChildren();
     if (invention) {
       options.forEach(appendOption);
@@ -103,7 +107,7 @@ export function createManualMenu(skill: ManualSkill, render: () => void) {
     const data = getSaveData();
     const selected = button.dataset.material ?? button.dataset.item;
     let added = false;
-    for (const option of available(skill, data)) {
+    for (const option of available(skill, data, currentFilter())) {
       if (button.dataset.action !== "add-all" && selected !== option.item) continue;
       data.items[option.item] = {
         count: 0, goal: null, skill, source: option.source,

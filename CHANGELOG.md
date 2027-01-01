@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.20
+
+### Changes
+
+- Separated resource tracking, session calculations, pricing and display controls so each can be maintained independently. Existing saves, tracking rules and controls are unchanged.
+
 ## 1.19
 
 ### Changes

@@ -112,6 +112,25 @@ export function normalizeProgressColor(value: unknown): string {
     : progressColorDefault;
 }
 
+// Resolve tracker preferences identically for startup, settings previews and imported saves.
+export function normalizePreferences(data: Partial<SaveData>) {
+  return {
+    fishingUsePorters: data.fishingUsePorters ?? true,
+    shortInventionNames: data.shortInventionNames ?? false,
+    countPosition: data.countPosition === "left" ? "left" : "right",
+    itemDisplay: data.itemDisplay === "list" ? "list" : "card",
+    showAllTabIcons: data.showAllTabIcons ?? true,
+    showGoalProgress: data.showGoalProgress ?? true,
+    progressColor: normalizeProgressColor(data.progressColor),
+    showInventionFilter: data.showInventionFilter ?? true,
+    showArchFilter: data.showArchFilter ?? true,
+    showArchArtefacts: data.showArchArtefacts ?? true,
+    visibleSkills: normalizeSkillSelection(data.visibleSkills),
+    hideUnknownSection: data.hideUnknownSection ?? true,
+    trackerSize: normalizeTrackerSize(data.trackerSize),
+  } as const;
+}
+
 // Keep older item records readable while using the shared GE cache for prices.
 export function normalizeSaveData(value: unknown): SaveData {
   if (value === undefined) {
@@ -132,19 +151,7 @@ export function normalizeSaveData(value: unknown): SaveData {
     chat: data.chat,
     chatHistory: readChatHistory(data.chatHistory),
     activeTab: data.activeTab || "all",
-    fishingUsePorters: data.fishingUsePorters ?? true,
-    shortInventionNames: data.shortInventionNames ?? false,
-    countPosition: data.countPosition === "left" ? "left" : "right",
-    itemDisplay: data.itemDisplay === "list" ? "list" : "card",
-    showAllTabIcons: data.showAllTabIcons ?? true,
-    showGoalProgress: data.showGoalProgress ?? true,
-    progressColor: normalizeProgressColor(data.progressColor),
-    showInventionFilter: data.showInventionFilter ?? true,
-    showArchFilter: data.showArchFilter ?? true,
-    showArchArtefacts: data.showArchArtefacts ?? true,
-    visibleSkills: normalizeSkillSelection(data.visibleSkills),
-    hideUnknownSection: data.hideUnknownSection ?? true,
-    trackerSize: normalizeTrackerSize(data.trackerSize),
+    ...normalizePreferences(data),
     historyDays: normalizeHistoryDays(data.historyDays),
     sortMode: data.sortMode || "recent",
     items: data.items || {},

@@ -1,39 +1,36 @@
 // Keep the tracker's current preferences separate from temporary editor and menu state.
-import { getSaveData, normalizeProgressColor, normalizeSkillSelection, trackerSizeDefault, type SaveData, type TrackedItem, type SkillType, type ItemDisplay, type CountPosition } from "./trackerData";
+import {
+  getSaveData, saveSetting, normalizePreferences, type SaveData, type TrackedItem, type SkillType,
+} from "./trackerData";
 
-// Resolve display defaults consistently at startup and after importing a backup.
-function preferences(data: SaveData) {
-  return {
-    fishingUsePorters: data.fishingUsePorters ?? true,
-    shortInventionNames: data.shortInventionNames ?? false,
-    countPosition: data.countPosition === "left" ? "left" : "right" as CountPosition,
-    itemDisplay: data.itemDisplay === "list" ? "list" : "card" as ItemDisplay,
-    showAllTabIcons: data.showAllTabIcons ?? true,
-    showGoalProgress: data.showGoalProgress ?? true,
-    progressColor: normalizeProgressColor(data.progressColor),
-    showInventionFilter: data.showInventionFilter ?? true,
-    showArchFilter: data.showArchFilter ?? true,
-    showArchArtefacts: data.showArchArtefacts ?? true,
-    visibleSkills: normalizeSkillSelection(data.visibleSkills),
-    hideUnknownSection: data.hideUnknownSection ?? true,
-    trackerSize: data.trackerSize ?? trackerSizeDefault,
-  };
+// Read the initial tab and sort order without retaining a second copy of saved items.
+function initialSettings() {
+  const saved = getSaveData();
+  const activeTab: SkillType = saved.activeTab === "other" ? "all" : saved.activeTab || "all";
+  return { ...normalizePreferences(saved), activeTab, sortMode: saved.sortMode || "recent" };
 }
 
-const saved = getSaveData();
-export const settings = {
-  ...preferences(saved),
-  activeSkillTab: (saved.activeTab === "other" ? "all" : saved.activeTab || "all") as SkillType,
-  sortMode: saved.sortMode || "recent",
-};
+const current = initialSettings();
+
+export const settings: Readonly<typeof current> = current;
+
+// Slider and color previews affect the live display before the final change is saved.
+export function updateSetting<K extends keyof typeof current>(
+  key: K,
+  value: (typeof current)[K] & SaveData[K],
+  persist = true,
+): void {
+  current[key] = value;
+  if (persist) saveSetting(key, value);
+}
 
 // Imports preserve the selected tab and sort mode of the running app.
 export function applySavedSettings(data: SaveData): void {
-  Object.assign(settings, preferences(data));
+  Object.assign(current, normalizePreferences(data));
 }
 
 // Match the selected skill independently of filters.
 export function isItemInActiveTab(itemData: TrackedItem) {
-  return settings.activeSkillTab === "all" ||
-    (itemData.skill || "other") === settings.activeSkillTab;
+  return settings.activeTab === "all" ||
+    (itemData.skill || "other") === settings.activeTab;
 }

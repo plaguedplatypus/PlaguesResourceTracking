@@ -6,6 +6,14 @@ type ReleaseNote = {
 
 const releaseHistory: ReleaseNote[] = [
 	{
+		version: "v1.20",
+		title: "Tracker maintenance",
+		items: [
+			"Reorganized tracking, session calculations and display controls to make future updates easier to maintain.",
+			"Your saved items, goals, settings and session history carry over automatically. Tracking rules and controls stay the same.",
+		],
+	},
+	{
 		version: "v1.19",
 		title: "Chat recovery and consistent prices",
 		items: [

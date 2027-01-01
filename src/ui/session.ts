@@ -9,13 +9,13 @@ import { ensurePriceForItem, onPriceChange, pricesDue, resetPriceExpiry } from "
 import { formatElapsed, formatGp, formatGpPerHour, formatPerHour, formatPriceValue, titleCase } from "../session/formatting";
 import "./session.css";
 
-let renderedRevision = -1;
 type View = "run" | "daily";
 type SortField = "item" | "count" | "perHour" | "value" | "gpHour";
 type SortTable = "run" | "today" | "daily";
 type Sort = { field: SortField; direction: "asc" | "desc" };
 
 let sessionRoot: HTMLElement | null = null;
+let renderedRevision = -1;
 let renderedActiveMs = -1;
 let view: View = "run";
 let selectedDay = dayKey(Date.now());
@@ -336,6 +336,7 @@ async function ensurePrices(): Promise<void> {
   for (const item of items) await ensurePriceForItem(item.displayName);
 }
 
+// Replace a label only if the formatted value changed.
 function setText(doc: Document, id: string, value: string): void {
   const element = doc.getElementById(id);
   if (element && element.textContent !== value) element.textContent = value;

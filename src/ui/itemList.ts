@@ -7,10 +7,13 @@ import { digsiteMaterials, type Digsite, } from "../tracking/materials";
 import { digsiteArtifacts } from "../tracking/artifacts";
 import { getOptions as getDivinationOptions, } from "../tracking/divination";
 import { getOptions as getHunterOptions, groups as hunterGroups, } from "../tracking/hunter";
-export type InventionFilter = "all" | "ancient" | "rare" | "uncommon" | "common";
+import type { InventionMaterialFilter } from "../invention/components";
+
+export type InventionFilter = "all" | InventionMaterialFilter;
 export type ArchFilter = "all" | Digsite;
 
-export const filters = { inventionFilter: "all" as InventionFilter, archFilter: "all" as ArchFilter };
+export type ItemFilters = { inventionFilter: InventionFilter; archFilter: ArchFilter };
+
 const skillIconIds = new Set<TrackableSkill>([
   "mining",
   "woodcutting",
@@ -54,6 +57,7 @@ function isDamagedArtefact(item: string) {
 // Connect the tracker list to the toolbar and its editor.
 export function createItemList(
   tracker: HTMLElement,
+  filters: Readonly<ItemFilters>,
   updateTabToolbar: (hasItems: boolean) => void,
   showMessage: (text: string) => void,
   itemRemoved: (skill?: InternalSkillType) => void,
@@ -79,15 +83,15 @@ export function createItemList(
 
     tracker.innerHTML = "";
 
-    if (settings.activeSkillTab === "mining") {
+    if (settings.activeTab === "mining") {
       renderMiningNotice();
     }
 
-    if (settings.activeSkillTab === "farming") {
+    if (settings.activeTab === "farming") {
       renderFarmingNotice();
     }
 
-    if (settings.activeSkillTab === "divination" || settings.activeSkillTab === "hunter") {
+    if (settings.activeTab === "divination" || settings.activeTab === "hunter") {
       renderManualTrackingNotice();
     }
 
@@ -100,13 +104,13 @@ export function createItemList(
       return;
     }
 
-    if (settings.activeSkillTab === "all") {
+    if (settings.activeTab === "all") {
       renderAllTab(items, data, highlightItems);
       editor.restoreDrafts();
       return;
     }
 
-    if (settings.activeSkillTab === "archaeology") {
+    if (settings.activeTab === "archaeology") {
       const materials = items.filter(function (item) {
         return !isDamagedArtefact(item) && matchesArchFilter(item);
       });
@@ -129,7 +133,7 @@ export function createItemList(
       return;
     }
 
-    if (settings.activeSkillTab === "invention") {
+    if (settings.activeTab === "invention") {
       if (filters.inventionFilter === "all" || !settings.showInventionFilter) {
         renderGoalFirst(items, data, highlightItems);
 
@@ -155,7 +159,7 @@ export function createItemList(
       return;
     }
 
-    if (settings.activeSkillTab === "divination") {
+    if (settings.activeTab === "divination") {
       const chronicles = items.filter(
         (item) =>
           data.items[item].source === "chronicles" ||
@@ -171,7 +175,7 @@ export function createItemList(
       return;
     }
 
-    if (settings.activeSkillTab === "hunter") {
+    if (settings.activeTab === "hunter") {
       for (const { group, label } of hunterGroups) {
         const groupItems = items.filter(
           (item) => getHunterGroup(item, data) === group,
@@ -301,22 +305,22 @@ export function createItemList(
       const overage = itemData.count - itemData.goal;
       const overageText = overage > 0 ? ` (+${overage.toLocaleString()})` : "";
 
-    const remaining = Math.max(itemData.goal - itemData.count, 0);
+      const remaining = Math.max(itemData.goal - itemData.count, 0);
 
-    goalTooltip = goalReached
-      ? `Goal reached. ${overage > 0 ? `${overage.toLocaleString()} over goal.` : "Exactly at goal."}`
-    : `${remaining.toLocaleString()} remaining to goal.`;
+      goalTooltip = goalReached
+        ? `Goal reached. ${overage > 0 ? `${overage.toLocaleString()} over goal.` : "Exactly at goal."}`
+        : `${remaining.toLocaleString()} remaining to goal.`;
 
-    if (goalReached) {
-      goalHtml = `
+      if (goalReached) {
+        goalHtml = `
 			<div class="goal-complete" title="${escapeAttr(goalTooltip)}">★ Goal Reached!${overageText}</div>
 		`;
-    } else {
-      const progress = Math.min((itemData.count / itemData.goal) * 100, 100);
-      const current = itemData.count.toLocaleString();
-      const goal = itemData.goal.toLocaleString();
+      } else {
+        const progress = Math.min((itemData.count / itemData.goal) * 100, 100);
+        const current = itemData.count.toLocaleString();
+        const goal = itemData.goal.toLocaleString();
 
-      goalHtml = `
+        goalHtml = `
 		<div class="goal-row" title="${escapeAttr(goalTooltip)}">
 				<div class="progress-bar">
 					<div class="progress-track">
@@ -345,16 +349,16 @@ export function createItemList(
     const goalValue = editor.goalValue(item, itemData.goal);
     const countHtml = countEditing
       ? `<input class="item-count-input"
-              type="number"
-              min="0"
-              step="1"
-              value="${itemData.count}"
-              aria-label="Count for ${escapeAttr(displayName)}">
-       <button class="save-count count-edit-button icon-btn" type="button" title="Save Count" aria-label="Save Count">✓</button>`
-    : `<span>${itemData.count.toLocaleString()}</span>
-       ${settingsOpen
-        ? `<button class="edit-count count-edit-button icon-btn" type="button" title="Edit Count" aria-label="Edit Count">✎</button>`
-        : ""}`;
+                type="number"
+                min="0"
+                step="1"
+                value="${itemData.count}"
+                aria-label="Count for ${escapeAttr(displayName)}">
+         <button class="save-count count-edit-button icon-btn" type="button" title="Save Count" aria-label="Save Count">✓</button>`
+      : `<span>${itemData.count.toLocaleString()}</span>
+         ${settingsOpen
+          ? `<button class="edit-count count-edit-button icon-btn" type="button" title="Edit Count" aria-label="Edit Count">✎</button>`
+          : ""}`;
     let statsHtml = "";
 
     if (settingsOpen) {
