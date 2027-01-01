@@ -62,8 +62,12 @@ const priceCacheDurationMs = 24 * 60 * 60 * 1000;
 const activeGapMs = 30 * 1000;
 const runGapMs = 30 * 60 * 1000;
 const heartbeatMs = 5 * 1000;
+const msPerHour = 60 * 60 * 1000;
 let daysKept = getSaveData().historyDays ?? historyDaysDefault;
 
+// Editor timing belongs only to the live run. Reloading or importing ends that run.
+const itemActiveMs = new Map<string, number>();
+const activeItemIds = new Set<string>();
 let activity = loadActivity();
 let sessionRoot: HTMLElement | null = null;
 let refreshApp: (() => void) | null = null;
@@ -124,7 +128,15 @@ export function hasSessionData(): boolean {
     || Boolean(activity.run && Object.keys(activity.run.items).length > 0);
 }
 
+// Discard the live editor intervals along with their run.
+function clearItemTiming(): void {
+  itemActiveMs.clear();
+  activeItemIds.clear();
+}
+
+// Clear the current run, its item rates and saved history.
 export function clearSession(): void {
+  clearItemTiming();
   activity = { version: 2, days: {} };
   saveActivity();
   refreshSession();
@@ -136,9 +148,11 @@ export function getActivityExport(): Activity {
   return JSON.parse(JSON.stringify(activity)) as Activity;
 }
 
+// Replace session history without carrying live gathering times into the import.
 export function importActivity(value: unknown, days: HistoryDays): void {
   const imported = parseActivity(value);
   if (!imported) throw new Error("Invalid activity data");
+  clearItemTiming();
   daysKept = normalizeHistoryDays(days);
   activity = imported;
   if (activity.run) {
@@ -151,6 +165,7 @@ export function importActivity(value: unknown, days: HistoryDays): void {
   refreshApp?.();
 }
 
+// Record one gain event and refresh the session totals and prices.
 export function recordSession(updates: ItemUpdate[]): void {
   if (updates.length === 0) return;
 
@@ -160,20 +175,35 @@ export function recordSession(updates: ItemUpdate[]): void {
   if (!run) {
     run = { startedAt: now, lastGainAt: now, seenAt: now, activeMs: 0, items: {} };
     activity.run = run;
-  } else {
-    run.activeMs = getActiveMs(run, now);
-    run.lastGainAt = now;
-    run.seenAt = now;
   }
 
+  recordRunGains(run, updates, now);
   for (const update of updates) {
-    addItem(run.items, update, now);
     void ensurePriceForItem(update.item);
   }
 
   saveActivity();
   refreshSession();
   refreshApp?.();
+}
+
+// Credit the previous gain until the next one or the idle cutoff, whichever comes first.
+function recordRunGains(run: Run, updates: ItemUpdate[], now: number): void {
+  const activeMs = getActiveMs(run, now);
+  const elapsedMs = activeMs - run.activeMs;
+  for (const id of activeItemIds) {
+    itemActiveMs.set(id, (itemActiveMs.get(id) ?? 0) + elapsedMs);
+  }
+  run.activeMs = activeMs;
+  run.lastGainAt = now;
+  run.seenAt = now;
+
+  // All items in a single reward share the next interval, once per distinct ID.
+  activeItemIds.clear();
+  for (const update of updates) {
+    const id = addItem(run.items, update, now);
+    activeItemIds.add(id);
+  }
 }
 
 export function mountSession(
@@ -237,7 +267,8 @@ export function exportSessionCsv(): void {
   URL.revokeObjectURL(url);
 }
 
-function addItem(items: Record<string, Item>, update: ItemUpdate, now: number): void {
+// Accumulate a gain and return its source-specific tracking ID.
+function addItem(items: Record<string, Item>, update: ItemUpdate, now: number): string {
   const id = getUpdateId(update);
   const item = items[id] ?? {
     count: 0,
@@ -250,6 +281,7 @@ function addItem(items: Record<string, Item>, update: ItemUpdate, now: number): 
   if (update.skill) item.skill = update.skill;
   if (update.source) item.source = update.source;
   items[id] = item;
+  return id;
 }
 
 function dayKey(time: number): string {
@@ -311,6 +343,7 @@ function getRun(run: Run, now = Date.now()): Summary {
   };
 }
 
+// Merge the completed run into daily totals and release its live timing data.
 function finishRun(now: number): void {
   const run = activity.run;
   if (!run) return;
@@ -338,6 +371,7 @@ function finishRun(now: number): void {
   activity.days[date] = day;
   activity.lastRun = run;
   activity.run = undefined;
+  clearItemTiming();
   trimDays();
   saveActivity();
   refreshSession();
@@ -391,18 +425,22 @@ function getSessionRun(): Run | undefined {
   return run && dayKey(run.startedAt) === dayKey(Date.now()) ? run : undefined;
 }
 
+// Session tables and exports continue to use the full summary's active time.
 function getRateHours(summary: Summary): number {
-  return summary.activeMs > 0 ? summary.activeMs / 3600000 : 0;
+  return summary.activeMs > 0 ? summary.activeMs / msPerHour : 0;
 }
 
-// Use the current run even when the session window is displaying daily history.
+// Include the unfinished interval only for items in the most recent gain.
 export function getCurrentItemRate(itemId: string): number | null {
   const run = getSessionRun();
   const count = run?.items[itemId]?.count;
   if (!run || !count) return null;
 
-  const hours = getRateHours(getRun(run));
-  return hours > 0 ? count / hours : null;
+  let activeMs = itemActiveMs.get(itemId) ?? 0;
+  if (activeItemIds.has(itemId)) {
+    activeMs += getActiveMs(run, Date.now()) - run.activeMs;
+  }
+  return activeMs > 0 ? count * msPerHour / activeMs : null;
 }
 
 export function refreshSession(): void {

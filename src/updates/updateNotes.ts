@@ -9,8 +9,8 @@ const releaseHistory: ReleaseNote[] = [
 		version: "v1.17",
 		title: "Item rates and goal estimates",
 		items: [
-			"Open an item to see its hourly rate for the current session.",
-			"Set a goal to see the estimated time remaining at that rate.",
+			"Open an item to see its hourly rate based on time spent gathering that item this session.",
+			"Set a goal to see how much longer you need to gather that item at its current rate.",
 			"Fixed chat detection and missed resource messages at 10pt, 12pt, 14pt and 16pt on 1440p displays.",
 			"Fixed skipped messages at the top of the chatbox and misread fishing urn notices at 16pt.",
 		],

@@ -1001,8 +1001,8 @@ function renderItemRow(
 
     statsHtml = `
 		<div class="item-stats">
-			<span title="Items gained per active hour in this session">Current Per/Hr: <strong class="item-rate"></strong></span>
-			${hasGoal ? '<span title="Estimated active time remaining (hours:minutes:seconds)">Goal ETA: <strong class="goal-eta"></strong></span>' : ""}
+			<span title="Based on time spent gathering this item during the current session">Current Per/Hr: <strong class="item-rate"></strong></span>
+			${hasGoal ? '<span title="Estimated time gathering this item to reach the goal (hours:minutes:seconds)">Goal ETA: <strong class="goal-eta"></strong></span>' : ""}
 			<div class="item-prices">
 				<span>Price: <strong>${unitPrice}</strong></span>
 				<span>Total Value: <strong>${totalValue}</strong></span>
