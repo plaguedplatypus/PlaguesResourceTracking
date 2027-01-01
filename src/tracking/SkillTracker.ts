@@ -14,6 +14,7 @@ type ItemUpdate = {
 	item: string;
 	amount: number;
 	skill: Skill;
+	passive?: boolean;
 	colorClass?: string;
 	source?: SpiritRewardSource | string;
 	storageId?: string;
@@ -94,6 +95,7 @@ const knownItemOcrCorrections: Readonly<Record<string, string>> = {
 	"fternal magic logs": "eternal magic logs",
 };
 
+// Parse gathered resources and flag bonus deliveries that can occur while gathering.
 export function parseSkillMessage(
 	cleanLine: string,
 	options: Options
@@ -135,7 +137,7 @@ export function parseSkillMessage(
 			return null;
 		}
 
-		return makeResult({ item: trackedItem, amount, skill });
+		return makeResult({ item: trackedItem, amount, skill, passive: isBonusDelivery(cleanLine) });
 	}
 
 	for (const entry of skillPatterns) {
@@ -154,6 +156,12 @@ export function parseSkillMessage(
 	return null;
 }
 
+// Extra items sent to the bank can accompany a regular gathering gain.
+function isBonusDelivery(text: string): boolean {
+	return /^Your (?:Boon of Crondis|Fortune)\b/i.test(text);
+}
+
+// Match banked farming produce, including cape harvests and bonus deliveries.
 function parseFarmingMessage(
 	cleanLine: string,
 ): Result | null {
@@ -175,7 +183,7 @@ function parseFarmingMessage(
 	const item = getFarmingProduce(match[2]);
 	if (!item || !Number.isSafeInteger(amount) || amount <= 0) return null;
 
-	return makeResult({ item, amount, skill: "farming" });
+	return makeResult({ item, amount, skill: "farming", passive: isBonusDelivery(normalizedLine) });
 }
 
 function parseSpiritReward(

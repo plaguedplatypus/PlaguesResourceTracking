@@ -11,6 +11,7 @@ const releaseHistory: ReleaseNote[] = [
 		items: [
 			"Open an item to see its hourly rate based on time spent gathering that item this session.",
 			"Set a goal to see how much longer you need to gather that item at its current rate.",
+			"Seren spirits and other passive rewards no longer interrupt gathering time or reset the 30-second idle timer.",
 			"Fixed chat detection and missed resource messages at 10pt, 12pt, 14pt and 16pt on 1440p displays.",
 			"Fixed skipped messages at the top of the chatbox and misread fishing urn notices at 16pt.",
 		],

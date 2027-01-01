@@ -27,6 +27,8 @@ export type ItemUpdate = {
   item: string;
   amount: number;
   skill: InternalSkillType;
+  // Incidental rewards count toward totals without switching gathering activities.
+  passive?: boolean;
   colorClass?: string;
   source?: string;
   storageId?: string;

@@ -11,6 +11,7 @@ type ItemUpdate = {
   skill?: string;
   source?: string;
   storageId?: string;
+  passive?: boolean;
 };
 
 type Item = {
@@ -67,7 +68,7 @@ let daysKept = getSaveData().historyDays ?? historyDaysDefault;
 
 // Editor timing belongs only to the live run. Reloading or importing ends that run.
 const itemActiveMs = new Map<string, number>();
-const activeItemIds = new Set<string>();
+const itemIntervals = new Map<string, { startedAt: number; passive: boolean }>();
 let activity = loadActivity();
 let sessionRoot: HTMLElement | null = null;
 let refreshApp: (() => void) | null = null;
@@ -131,7 +132,7 @@ export function hasSessionData(): boolean {
 // Discard the live editor intervals along with their run.
 function clearItemTiming(): void {
   itemActiveMs.clear();
-  activeItemIds.clear();
+  itemIntervals.clear();
 }
 
 // Clear the current run, its item rates and saved history.
@@ -187,22 +188,38 @@ export function recordSession(updates: ItemUpdate[]): void {
   refreshApp?.();
 }
 
-// Credit the previous gain until the next one or the idle cutoff, whichever comes first.
+// A reward can arrive between catches, so each interval has its own idle deadline.
+function getItemActiveMs(id: string, now: number): number {
+  const startedAt = itemIntervals.get(id)?.startedAt;
+  const elapsedMs = startedAt === undefined ? 0 : Math.max(0, Math.min(now - startedAt, activeGapMs));
+  return (itemActiveMs.get(id) ?? 0) + elapsedMs;
+}
+
+// Spirit rewards, incidental drops and unidentified items don't signal a change of activity.
+function isGatheringGain(update: ItemUpdate): boolean {
+  return !update.passive && update.skill !== "seren" && update.skill !== "other";
+}
+
+// Keep session totals inclusive while timing gathering independently of passive rewards.
 function recordRunGains(run: Run, updates: ItemUpdate[], now: number): void {
-  const activeMs = getActiveMs(run, now);
-  const elapsedMs = activeMs - run.activeMs;
-  for (const id of activeItemIds) {
-    itemActiveMs.set(id, (itemActiveMs.get(id) ?? 0) + elapsedMs);
-  }
-  run.activeMs = activeMs;
+  run.activeMs = getActiveMs(run, now);
   run.lastGainAt = now;
   run.seenAt = now;
 
-  // All items in a single reward share the next interval, once per distinct ID.
-  activeItemIds.clear();
+  if (updates.some(isGatheringGain)) {
+    for (const id of itemIntervals.keys()) {
+      itemActiveMs.set(id, getItemActiveMs(id, now));
+    }
+    itemIntervals.clear();
+  }
+
   for (const update of updates) {
     const id = addItem(run.items, update, now);
-    activeItemIds.add(id);
+    const previous = itemIntervals.get(id);
+    // A bonus of the resource being gathered must not restart its idle clock.
+    if (previous && !previous.passive) continue;
+    if (previous) itemActiveMs.set(id, getItemActiveMs(id, now));
+    itemIntervals.set(id, { startedAt: now, passive: !isGatheringGain(update) });
   }
 }
 
@@ -430,16 +447,13 @@ function getRateHours(summary: Summary): number {
   return summary.activeMs > 0 ? summary.activeMs / msPerHour : 0;
 }
 
-// Include the unfinished interval only for items in the most recent gain.
+// Include each item's own unfinished interval, capped at the idle cutoff.
 export function getCurrentItemRate(itemId: string): number | null {
   const run = getSessionRun();
   const count = run?.items[itemId]?.count;
   if (!run || !count) return null;
 
-  let activeMs = itemActiveMs.get(itemId) ?? 0;
-  if (activeItemIds.has(itemId)) {
-    activeMs += getActiveMs(run, Date.now()) - run.activeMs;
-  }
+  const activeMs = getItemActiveMs(itemId, Date.now());
   return activeMs > 0 ? count * msPerHour / activeMs : null;
 }
 

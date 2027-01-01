@@ -5,6 +5,7 @@ type MaterialUpdate = {
 	item: string;
 	amount: number;
 	skill: "invention";
+	passive?: boolean;
 	colorClass?: string;
 	source?: string;
 };
@@ -20,6 +21,7 @@ type Material = {
 	suffix: MaterialSuffix | null;
 };
 
+// Distinguish incidental component rewards from active disassembly.
 export function processInventionMaterials(
 	rawLine: string
 ): ParseResult | null {
@@ -28,7 +30,7 @@ export function processInventionMaterials(
 	const scavengingMatch = cleanLine.match(/^Your Scavenging perk adds:\s*(.+)$/i);
 	if (scavengingMatch) {
 		const scavengingMaterial = parseExplicitEntry(scavengingMatch[1]);
-		return scavengingMaterial ? buildParseResult([scavengingMaterial]) : null;
+		return scavengingMaterial ? passiveMaterial(scavengingMaterial) : null;
 	}
 
 	const leagueMaterialMatch = cleanLine.match(
@@ -36,12 +38,12 @@ export function processInventionMaterials(
 	);
 	if (leagueMaterialMatch) {
 		const leagueMaterial = parseLeagueEntry(leagueMaterialMatch[1]);
-		return leagueMaterial ? buildParseResult([leagueMaterial]) : null;
+		return leagueMaterial ? passiveMaterial(leagueMaterial) : null;
 	}
 
 	const receivedMaterial = parseReceived(cleanLine);
 	if (receivedMaterial) {
-		return buildParseResult([receivedMaterial]);
+		return passiveMaterial(receivedMaterial);
 	}
 
 	const materialText = getMaterialsPayload(cleanLine);
@@ -76,6 +78,12 @@ export function couldStartInventionMessage(text: string): boolean {
 	);
 }
 
+// A bonus component gain does not indicate that the player started disassembling.
+function passiveMaterial(material: Material): ParseResult {
+	return { updates: [{ ...toUpdate(material), passive: true }] };
+}
+
+// Convert disassembly entries into a single group of item gains.
 function buildParseResult(
 	entries: Material[]
 ): ParseResult {
