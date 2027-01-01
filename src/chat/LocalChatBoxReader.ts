@@ -8,6 +8,7 @@ import chat12pt from "./chat_12pt.json";
 import chat14pt from "./chat_14pt.json";
 import chat16pt from "./chat_16pt.json";
 import chat13px from "./chat_13px.json";
+import chat16px from "./chat_16px.json";
 import chat17px from "./chat_17px.json";
 import type { ChatboxType } from "./chatTypes";
 import { isKnownMaterial, MaterialSuffix } from "../invention/components";
@@ -28,8 +29,9 @@ let fonts: FontSetting[] = [
 	{ name: "12pt", lineheight: 16, dy: -3, def: chat12pt as OCR.FontDefinition },
 	{ name: "14pt", lineheight: 18, dy: -3, def: chat14pt as OCR.FontDefinition },
 	{ name: "16pt", lineheight: 21, dy: -4, def: chat16pt as OCR.FontDefinition },
-	// The same in-game sizes can render different glyphs on shorter rows.
+	// Alternate glyphs can appear even when the row spacing is unchanged.
 	{ name: "10pt", lineheight: 13, dy: -2, def: chat13px as OCR.FontDefinition },
+	{ name: "12pt", lineheight: 16, dy: -3, def: chat16px as OCR.FontDefinition },
 	{ name: "14pt", lineheight: 17, dy: -3, def: chat17px as OCR.FontDefinition },
 ];
 

@@ -4,6 +4,7 @@
 
 ### Fixes
 
+- Fixed missed catches, bank deposits, and Seren spirit rewards when RuneScape renders 12pt chat differently on 1440p displays.
 - Fixed missed catches and porter deposits when RuneScape displays 10pt chat with 13-pixel line spacing.
 - Fixed Find Chat missing the chatbox when RuneScape displays a wider Public Chat label.
 - Fixed missed catches and porter deposits when RuneScape displays 14pt chat with 17-pixel line spacing.
