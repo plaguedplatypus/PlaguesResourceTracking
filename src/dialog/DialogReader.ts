@@ -1,3 +1,4 @@
+// Locate the dialog from its Continue button and read the text above it.
 import * as a1lib from "alt1/base";
 import * as OCR from "alt1/ocr";
 import { webpackImages } from "alt1/base";
@@ -24,6 +25,7 @@ type Position = {
 export default class DialogReader {
 	pos: Position | null = null;
 
+	// Cache the rectangle around the first Continue match, returning null when discovery fails.
 	find() {
 		if (!images.loaded) return null;
 
@@ -41,6 +43,7 @@ export default class DialogReader {
 		return this.pos;
 	}
 
+	// Check the cached rectangle for the Continue button using capture-relative coordinates.
 	checkDialog(image: ReturnType<typeof a1lib.captureHold>) {
 		if (!this.pos) return false;
 
@@ -53,6 +56,7 @@ export default class DialogReader {
 		).length > 0;
 	}
 
+	// Shift horizontal OCR probes by the pixel offset. A missing dialog returns null and an unreadable one returns no lines.
 	read(image: ReturnType<typeof a1lib.captureHold>, offset = 0) {
 		if (!this.pos || !this.checkDialog(image)) return null;
 

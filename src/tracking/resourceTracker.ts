@@ -17,6 +17,7 @@ export function createPollTransaction(onChanged: GainsChanged) {
   let affectsView = false;
   const highlightedItems = new Set<string>();
 
+  // Skip previously counted chat gains before updating the poll's item snapshot and session batch.
   function increment(updates: ItemUpdate[], highlightItem?: string, chatLine?: string) {
     if (updates.length === 0) return;
 
@@ -45,7 +46,9 @@ export function createPollTransaction(onChanged: GainsChanged) {
 
   return {
     increment,
+    // Pass the original line through parsing so the batch can recover its timestamp.
     processMessage: (line: string) => processChatLine(line, increment),
+    // Record the session batch and save counts once, redrawing only when the selected tab is affected.
     commit() {
       if (!data || !gains.length) return;
       recordSessionSafely(gains);

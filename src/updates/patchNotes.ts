@@ -1,5 +1,7 @@
+// Display the release history in the main tracker or Settings document.
 import { allReleaseNotes } from "./updateNotes";
 
+// Reuse the document's patch notes dialog and focus its close button on opening.
 export function showPatchNotes(targetDocument?: Document) {
 	if (typeof window === "undefined" || typeof document === "undefined") return;
 	const modalDocument = targetDocument || document;
@@ -65,6 +67,7 @@ export function showPatchNotes(targetDocument?: Document) {
 		content.appendChild(entry);
 	}
 
+	// Hide the dialog so subsequent openings can reuse its content and handlers.
 	function dismiss() {
 		modal.setAttribute("hidden", "");
 	}

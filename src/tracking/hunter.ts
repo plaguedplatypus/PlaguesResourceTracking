@@ -1,3 +1,4 @@
+// Define the Hunter menu groups and their item names in display order.
 export type Group =
 	| "trap catches"
 	| "hunter products"
@@ -93,6 +94,7 @@ const options: readonly Option[] = [
 	})),
 ];
 
+// Return Hunter items with the group identifiers used for manual tracking.
 export function getOptions(): readonly Option[] {
 	return options;
 }

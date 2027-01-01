@@ -55,6 +55,7 @@ export function createManualMenu(
   ];
   let open = false;
 
+  // Add a button carrying the original item key for the menu click handler.
   function appendOption(option: Option) {
     const button = document.createElement("button");
     button.type = "button";
@@ -66,6 +67,7 @@ export function createManualMenu(
     menu.append(button);
   }
 
+  // Rebuild the remaining choices and disable the menu when none are available.
   function update() {
     const options = available(skill, getSaveData(), currentFilter());
     menu.replaceChildren();
@@ -124,7 +126,9 @@ export function createManualMenu(
   });
   return {
     update,
+    // Reposition the menu after layout changes.
     position: () => positionAddMenu(menu),
+    // Clear the open state and refresh the available choices.
     close() {
       open = false;
       update();

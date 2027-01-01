@@ -1,3 +1,4 @@
+// Convert gathering messages and spirit rewards into source-aware item gains.
 import { getFarmingProduce, } from "./farming";
 import { isIgnoredMessage, spiritRewardHeaders, type SpiritRewardSource, } from "./trackerMessages";
 
@@ -20,6 +21,7 @@ type ItemUpdate = {
 	storageId?: string;
 };
 
+// Prefer the source-specific storage key so identical item names can have separate counts.
 export function getUpdateId(update: {
 	item: string;
 	storageId?: string;
@@ -186,6 +188,7 @@ function parseFarmingMessage(
 	return makeResult({ item, amount, skill: "farming", passive: isBonusDelivery(normalizedLine) });
 }
 
+// Match a spirit announcement and group all valid rewards from that message.
 function parseSpiritReward(
 	cleanLine: string
 ): Result | null {
@@ -215,6 +218,7 @@ function parseSpiritReward(
 	return null;
 }
 
+// Keep spirit rewards separate from gathered items with the same normalized name.
 function buildSpiritStorageId(
 	source: SpiritRewardSource,
 	item: string
@@ -222,6 +226,7 @@ function buildSpiritStorageId(
 	return `${source}::${normalizeTrackedItemName(item)}`;
 }
 
+// Remove the optional bank delivery sentence before splitting the reward list.
 function stripSpiritReward(text: string): string {
 	return text.replace(
 		/\s+The gift is sent to your bank\.?\s*$/i,
@@ -229,6 +234,7 @@ function stripSpiritReward(text: string): string {
 	);
 }
 
+// Split at the next quantity marker so commas within large counts stay intact.
 function splitSpiritRewardEntries(
 	text: string
 ): Array<{ item: string; amount: number }> {
@@ -254,6 +260,7 @@ function splitSpiritRewardEntries(
 		);
 }
 
+// Choose the reward color from the spirit source and the rare Seren item list.
 function getSpiritColorClass(
 	source: SpiritRewardSource,
 	item: string
@@ -267,6 +274,7 @@ function getSpiritColorClass(
 	return "spirit-item-green";
 }
 
+// Reconcile OCR errors, stray timestamps and log naming differences before counting an item.
 export function normalizeTrackedItemName(item: string): string {
 	const normalized = item
 		.replace(
@@ -283,6 +291,7 @@ export function normalizeTrackedItemName(item: string): string {
 	return knownItemOcrCorrections[correctedName] ?? correctedName;
 }
 
+// Infer the skill from the storage destination first, then use item hints for bank deposits.
 function getTransportSkill(
 	item: string,
 	destination: string
@@ -303,6 +312,7 @@ function getTransportSkill(
 	return "other";
 }
 
+// Wrap a single gain in the same result shape as a multi-item reward.
 function makeResult(update: ItemUpdate): Result {
 	return {
 		updates: [update],

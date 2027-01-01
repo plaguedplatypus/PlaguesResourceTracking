@@ -1,3 +1,4 @@
+// Keep releases newest first so the tracker version and patch notes agree.
 type ReleaseNote = {
 	version: string;
 	title?: string;
@@ -197,10 +198,12 @@ const releaseHistory: ReleaseNote[] = [
 	},
 ];
 
+// Return the release that supplies the displayed version, or null for an empty history.
 export function latestReleaseNote(): ReleaseNote | null {
 	return releaseHistory[0] || null;
 }
 
+// Provide the full history in display order for the patch notes dialog.
 export function allReleaseNotes(): ReleaseNote[] {
 	return releaseHistory;
 }

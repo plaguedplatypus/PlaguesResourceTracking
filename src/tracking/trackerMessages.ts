@@ -1,3 +1,4 @@
+// Share message boundaries and exclusions between chat reconstruction and skill parsers.
 export type SpiritRewardSource = "seren-spirit" | "Forge/Fire Spirit";
 
 type SpiritRewardHeader = {
@@ -26,6 +27,7 @@ export const spiritRewardHeaders: readonly SpiritRewardHeader[] = [
   },
 ];
 
+// Recognize the materials header even before any entries are readable.
 export function isMaterialsGainedMessage(text: string): boolean {
   return materialsGainedPattern.test(text.trim());
 }
@@ -36,15 +38,18 @@ export function getMaterialsPayload(text: string): string | null {
   return match ? match[1].trim() : null;
 }
 
+// Match the announcement prefix so wrapped rewards can be joined before parsing.
 export function isSpiritRewardMessage(text: string): boolean {
   return spiritRewardHeaders.some(({ prefix }) => prefix.test(text.trim()));
 }
 
+// Exclude notifications that resemble gains but identify no trackable item.
 export function isIgnoredMessage(text: string): boolean {
   const cleanLine = text.trim();
   return ignoredMessages.some((pattern) => pattern.test(cleanLine));
 }
 
+// Identify skill notifications that can end a wrapped message once punctuated.
 export function couldStartSkillMessage(text: string): boolean {
   const cleanLine = text.trim();
   if (isIgnoredMessage(cleanLine)) return false;

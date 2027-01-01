@@ -1,3 +1,4 @@
+// Index supported farming produce by the names found in bank and harvest messages.
 const herbs = [
   "guam",
   "marrentill",
@@ -116,10 +117,12 @@ for (const patchProducts of Object.values(produceByPatch)) {
 const produceByName = new Map(
   allProducts.map((item) => [normalizeFarmingItemName(item), item]),
 );
+// Return the catalog spelling for recognized produce, or null when no entry matches.
 export function getFarmingProduce(value: string): string | null {
   return produceByName.get(normalizeFarmingItemName(value)) ?? null;
 }
 
+// Ignore capitalization, extra spaces and a trailing period when matching produce.
 function normalizeFarmingItemName(value: string): string {
   return value.trim().replace(/\.$/, "").replace(/\s+/g, " ").toLowerCase();
 }

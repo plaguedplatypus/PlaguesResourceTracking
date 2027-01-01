@@ -1,3 +1,4 @@
+// Define energy and chronicle entries for the Divination menu and item list.
 export type Group = "energy" | "chronicles";
 
 export type Option = {
@@ -52,6 +53,7 @@ const options: readonly Option[] = [
 	})),
 ];
 
+// Return the grouped entries and optional colors used by the tracker.
 export function getOptions(): readonly Option[] {
 	return options;
 }

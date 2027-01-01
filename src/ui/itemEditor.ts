@@ -23,6 +23,7 @@ export function createItemEditor(
   let goalDraft: InputDraft | null = null;
   let countEditItem: string | null = null;
   let countDraft: InputDraft | null = null;
+  // Preserve the open goal input and its focus before replacing the item rows.
   function captureGoalDraft() {
     if (!openSettingsItem) {
       goalDraft = null;
@@ -41,6 +42,7 @@ export function createItemEditor(
     };
   }
 
+  // Restore the goal draft only to its original item.
   function restoreGoalDraft() {
     if (!goalDraft || goalDraft.item !== openSettingsItem) return;
 
@@ -56,6 +58,7 @@ export function createItemEditor(
     if (goalDraft.focused) input.focus();
   }
 
+  // Remember the unsaved count and focus state while its row is still mounted.
   function captureCountDraft() {
     if (!countEditItem) {
       countDraft = null;
@@ -72,6 +75,7 @@ export function createItemEditor(
     };
   }
 
+  // Restore the count input after a redraw without stealing focus from other controls.
   function restoreCountDraft() {
     if (!countDraft || countDraft.item !== countEditItem) return;
 
@@ -89,6 +93,7 @@ export function createItemEditor(
     }
   }
 
+  // Reapply pending edits once the new item rows exist.
   function restoreDrafts() {
     restoreGoalDraft();
     restoreCountDraft();
@@ -104,6 +109,7 @@ export function createItemEditor(
     let shownPrice = getCachedPrice(priceName);
     showItemPrice(row, itemData, shownPrice);
 
+    // Refresh the open row's rates and value while its controls are still mounted.
     function refresh() {
       const price = getCachedPrice(priceName);
       if (price !== shownPrice) {
@@ -145,6 +151,7 @@ export function createItemEditor(
     total.textContent = typeof price === "number" ? formatGp(item.count * price) : "—";
   }
 
+  // Toggle one item's editor and discard edits from the previous selection.
   function toggleSettings(item: string) {
     const data = getSaveData();
     if (!data.items[item]) return;
@@ -156,6 +163,7 @@ export function createItemEditor(
     render();
   }
 
+  // Remove the saved goal and its draft while keeping the item count.
   function clearGoal(item: string) {
     const data = getSaveData();
     if (!data.items[item]) return;
@@ -167,6 +175,7 @@ export function createItemEditor(
     render();
   }
 
+  // Clear a blank goal or save a positive goal and redraw the list.
   function setGoal(item: string) {
     const data = getSaveData();
     if (!data.items[item]) return;
@@ -192,6 +201,7 @@ export function createItemEditor(
     render();
   }
 
+  // Zero the tracker count and discard any pending count edit, preserving the goal.
   function resetItem(item: string) {
     const data = getSaveData();
     if (!data.items[item]) return;
@@ -205,6 +215,7 @@ export function createItemEditor(
     render();
   }
 
+  // Begin editing the open item's count using its latest saved value.
   function editCount(item: string) {
     const data = getSaveData();
     if (!data.items[item] || openSettingsItem !== item) return;
@@ -218,6 +229,7 @@ export function createItemEditor(
     render();
   }
 
+  // Save a nonnegative whole count without recording a session gain.
   function saveCount(item: string) {
     const data = getSaveData();
     const trackedItem = data.items[item];
@@ -242,6 +254,7 @@ export function createItemEditor(
     render();
   }
 
+  // Remove the saved item and its drafts, then notify the skill menu.
   function deleteItem(item: string) {
     const data = getSaveData();
     if (goalDraft?.item === item) goalDraft = null;
@@ -259,6 +272,7 @@ export function createItemEditor(
     render();
   }
 
+  // Delegate row actions to the tracker so listeners survive list redraws.
   function bindRowEvents() {
     tracker.addEventListener("click", (e: Event) => {
       const clicked = e.target as HTMLElement;
@@ -325,21 +339,25 @@ export function createItemEditor(
 
   bindRowEvents();
 
+  // Discard the count draft while leaving goal editing available.
   function cancelCount() {
     countEditItem = null;
     countDraft = null;
   }
 
+  // Drop both drafts without changing the selected item.
   function clearDrafts() {
     goalDraft = null;
     cancelCount();
   }
 
+  // Clear the selection and all unsaved fields.
   function close() {
     clearDrafts();
     openSettingsItem = null;
   }
 
+  // Capture edits and stop the rate timer before its row is replaced.
   function beforeRender() {
     captureGoalDraft();
     captureCountDraft();
@@ -349,8 +367,11 @@ export function createItemEditor(
 
   return {
     beforeRender, restoreDrafts, showItemRate, clearDrafts, cancelCount, close,
+    // Check whether this row should show its editor.
     isOpen: (item: string) => openSettingsItem === item,
+    // Check whether this row should render an editable count.
     editingCount: (item: string) => countEditItem === item,
+    // Prefer the matching draft, including an intentionally empty input.
     goalValue: (item: string, goal: number | null) =>
       goalDraft?.item === item ? goalDraft.value : goal?.toString() || "",
   };

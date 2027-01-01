@@ -64,6 +64,7 @@ export function createItemList(
 ) {
   const editor = createItemEditor(tracker, render, showMessage, itemRemoved);
 
+  // Resolve the Hunter group used to place an item in the list.
   function getHunterGroup(item: string, data: SaveData) {
     const source = data.items[item].source;
     return hunterGroups.find(({ group }) => group === source)?.group ??
@@ -197,6 +198,7 @@ export function createItemList(
     editor.restoreDrafts();
   }
 
+  // Explain the limits of automatic Mining tracking.
   function renderMiningNotice() {
     tracker.insertAdjacentHTML(
       "beforeend",
@@ -204,6 +206,7 @@ export function createItemList(
     );
   }
 
+  // Explain the limits of automatic Farming tracking.
   function renderFarmingNotice() {
     tracker.insertAdjacentHTML(
       "beforeend",
@@ -211,6 +214,7 @@ export function createItemList(
     );
   }
 
+  // Flag skills whose counts require manual updates.
   function renderManualTrackingNotice() {
     tracker.insertAdjacentHTML(
       "beforeend",
@@ -218,6 +222,7 @@ export function createItemList(
     );
   }
 
+  // Include the optional Unknown section in the combined view.
   function renderAllTab(
     items: string[],
     data: SaveData,
@@ -225,6 +230,7 @@ export function createItemList(
   ) {
     renderGoalSortedTab(items, data, highlightItems, true);
   }
+  // Keep unknown items with goals in the main list even when Unknown is hidden.
   function renderGoalSortedTab(
     items: string[],
     data: SaveData,
@@ -248,6 +254,7 @@ export function createItemList(
     }
   }
 
+  // Add a heading and goal-first rows only for a nonempty group.
   function renderItemGroup(
     label: string,
     items: string[],
@@ -264,6 +271,7 @@ export function createItemList(
     renderGoalFirst(items, data, highlightItems);
   }
 
+  // Sort goal items and remaining items separately so goals always come first.
   function renderGoalFirst(
     items: string[],
     data: SaveData,
@@ -432,6 +440,7 @@ export function createItemList(
     }
   }
 
+  // Sort the supplied keys in place using the current tracker order.
   function sortItems(items: string[], data: SaveData) {
     if (settings.sortMode === "recent") {
       items.sort(
@@ -453,6 +462,7 @@ export function createItemList(
     );
   }
 
+  // Apply skill visibility preferences, including the separate spirit settings.
   function isItemVisible(itemData: TrackedItem) {
     const skill = itemData.skill;
     if (!skill || skill === "all" || skill === "other") return true;
@@ -464,10 +474,12 @@ export function createItemList(
     return settings.visibleSkills[skill];
   }
 
+  // Normalize item names for comparison with the Archaeology catalog.
   function normalizeArchItemName(value: string) {
     return value.trim().toLowerCase();
   }
 
+  // Match materials and damaged artefacts against the current dig site filter.
   function matchesArchFilter(item: string) {
     if (filters.archFilter === "all" || !settings.showArchFilter) return true;
 
@@ -486,6 +498,7 @@ export function createItemList(
     );
   }
 
+  // Resolve the item's display name independently of its saved key.
   function getItemName(
     itemName: string,
     skill: InternalSkillType | undefined,

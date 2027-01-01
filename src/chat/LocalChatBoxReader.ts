@@ -138,6 +138,7 @@ export default class ChatBoxReader {
 	pendingTimestamp: string | null = null;
 	inMaterialContext = false;
 
+	// Read one row relative to the bottom baseline and refine the box's left edge from its timestamp.
 	readChatLine(box: Chatbox, imgdata: ImageData, imgx: number, imgy: number, font: FontSetting, ocrcolors: OCR.ColortTriplet[], linenr: number): ChatLine {
 		var liney = box.line0y - linenr * font.lineheight + font.dy;
 
@@ -151,6 +152,7 @@ export default class ChatBoxReader {
 			rightx: box.line0x + box.rect.x - imgx,
 			text: "",
 			fragments: [],
+			// Extend the text and pixel bounds in the current reading direction.
 			addfrag(this: ReadLineContext, frag: OCR.TextFragment) {
 				if (this.forward) {
 					this.fragments.push(frag);
@@ -312,6 +314,7 @@ export default class ChatBoxReader {
 		return newlines;
 	}
 
+	// Emit complete messages and carry the final line across polls in case it wraps.
 	readTracker() {
 		const lines = this.read() ?? [];
 		if (lines.length === 0) {
@@ -335,6 +338,7 @@ export default class ChatBoxReader {
 		return result.messages.map(text => ({ text }));
 	}
 
+	// Prefer a second OCR pass only when it recovers more complete or recognizable material text.
 	private enhanceTrackerLine(line: ChatLine): ChatLine {
 		const body = stripTimestamp(line.text);
 		const startsMaterialMessage = isMaterialsGainedMessage(body);
@@ -355,6 +359,7 @@ export default class ChatBoxReader {
 		) ? supplemental : line;
 	}
 
+	// Reread the same baseline from the last capture, returning null if its alignment is unavailable.
 	private rereadTrackerLine(line: ChatLine): ChatLine | null {
 		const box = this.pos?.mainbox;
 		const font = this.font;
@@ -372,19 +377,21 @@ export default class ChatBoxReader {
 		);
 	}
 
+	// Discard partial messages and material context when the reader changes boxes.
 	resetTrackerState() {
 		this.pendingMessage = null;
 		this.pendingTimestamp = null;
 		this.inMaterialContext = false;
 	}
 
-	//convert some similar characters to prevent problems when a character is slightly misread
+	// Ignore punctuation and common glyph substitutions when comparing overlapping rows.
 	simplifyLine(str: string) {
 		str = str.replace(/[\[\]\.\':;,_ ]/g, "");
 		str = str.replace(/[|!lIji]/g, "l");
 		return str;
 	}
 
+	// Compare successive captures with the same tolerance for ambiguous glyphs.
 	matchLines(line1: string, line2: string) {
 		return this.simplifyLine(line1) == this.simplifyLine(line2);
 	}
@@ -466,6 +473,7 @@ export default class ChatBoxReader {
 		}
 
 		var groups: Chatbox[] = [];
+		// Backtrack through candidate corner pairs until every top-right corner has a non-overlapping box.
 		var groupcorners = function () {
 			var done = true;
 			for (var a in toprights) {
@@ -525,7 +533,7 @@ export default class ChatBoxReader {
 		return res;
 	}
 
-	// Ignore invalid OCR times so they cannot suppress later lines.
+	// Return seconds since midnight or -1 when the leading time is missing or invalid.
 	static getMessageTime(str: string) {
 		let m = str.match(/^\[(\d{2}):(\d{2}):(\d{2})\]/);
 		if (!m || +m[1] > 23 || +m[2] > 59 || +m[3] > 59) { return -1; }
@@ -555,6 +563,7 @@ type ReadLineNudge = {
 	fn: (ctx: ReadLineContext, match: RegExpMatchArray) => boolean | undefined
 };
 
+// Repair a broken timestamp in place and return its left pixel in the capture, or null on failure.
 function fixTimestamp(ctx: ReadLineContext): number | null {
 	if (hasTimestamp(ctx.text) || !/^\s*\[?\s*\d{2}:\d{2}:/.test(ctx.text)) { return null; }
 	const close = ctx.text.indexOf("]");
@@ -579,6 +588,7 @@ function fixTimestamp(ctx: ReadLineContext): number | null {
 	return null;
 }
 
+// Find the first readable position across a short gap, choosing the best color match there.
 function findNextChar(ctx: ReadLineContext, startx: number) {
 	const endx = Math.min(
 		ctx.imgdata.width - ctx.font.width,
@@ -604,6 +614,7 @@ function findNextChar(ctx: ReadLineContext, startx: number) {
 	return null;
 }
 
+// Resume forward OCR after a color change and preserve gaps wide enough for a space.
 function readNext(ctx: ReadLineContext) {
 	const startx = ctx.rightx;
 	const next = findNextChar(ctx, startx);
@@ -622,6 +633,7 @@ function readNext(ctx: ReadLineContext) {
 	));
 }
 
+// Append a successful read and follow up to 16 continuations across color and punctuation changes.
 function addTrackerRead(ctx: ReadLineContext, data: ReturnType<typeof OCR.readLine>) {
 	if (!data.text) { return false; }
 	data.fragments.forEach(fragment => ctx.addfrag(fragment));
@@ -662,9 +674,9 @@ function addTrackerRead(ctx: ReadLineContext, data: ReturnType<typeof OCR.readLi
 
 let defaultforwardnudges: ReadLineNudge[] = [
 	{
-		//fix for "[" first char
 		match: /^$/,
 		name: "timestampopen",
+		// Read the white opening bracket separately from the blue timestamp digits.
 		fn: (ctx) => {
 			let timestampopen = OCR.readChar(ctx.imgdata, ctx.font, [255, 255, 255], ctx.rightx, ctx.baseliney, false, false);
 			if (timestampopen?.chr == "[") {
@@ -681,6 +693,7 @@ let defaultforwardnudges: ReadLineNudge[] = [
 	{
 		match: /\[[\w: ]+$/,
 		name: "timestampclose",
+		// Include the space after the closing bracket when advancing to the message body.
 		fn: ctx => {
 			let closebracket = OCR.readChar(ctx.imgdata, ctx.font, [255, 255, 255], ctx.rightx, ctx.baseliney, false, false);
 			if (closebracket?.chr == "]") {
@@ -692,6 +705,7 @@ let defaultforwardnudges: ReadLineNudge[] = [
 	{
 		match: /(^|\]|:)( ?)$/i,
 		name: "startline",
+		// Choose a starting color after a timestamp or label when the normal forward read stalls.
 		fn: (ctx, match) => {
 			let addspace = !match[2];
 			let x = ctx.rightx + (addspace ? ctx.font.spacewidth : 0);
@@ -716,6 +730,7 @@ let defaultforwardnudges: ReadLineNudge[] = [
 	{
 		match: /\w$/,
 		name: "whitecolon",
+		// Recover a white colon after a colored word and advance past its trailing space.
 		fn: ctx => {
 			let startx = ctx.rightx;
 			let colonchar = OCR.readChar(ctx.imgdata, ctx.font, [255, 255, 255], startx, ctx.baseliney, false, true);
@@ -731,6 +746,7 @@ let defaultbackwardnudges: ReadLineNudge[] = [
 	{
 		match: /.*/,
 		name: "body",
+		// Prepend fragments in reverse order to preserve word order while reading leftward.
 		fn: ctx => {
 			var data = OCR.readLine(ctx.imgdata, ctx.font, ctx.colors, ctx.leftx, ctx.baseliney, false, true);
 			if (data.text) {
@@ -742,6 +758,7 @@ let defaultbackwardnudges: ReadLineNudge[] = [
 	{
 		match: /^\w/,
 		name: "whitecolon",
+		// Recover the colon and space immediately to the left of the current word.
 		fn: ctx => {
 			let startx = ctx.leftx - ctx.font.spacewidth;
 			let colonchar = OCR.readChar(ctx.imgdata, ctx.font, [255, 255, 255], startx, ctx.baseliney, false, true);
@@ -759,9 +776,11 @@ type GroupState = {
 	pendingTimestamp: string | null;
 };
 
+// Join wrapped rows in chat order and return the unfinished message for the next poll.
 function groupLines(lines: readonly ChatLine[], state: GroupState) {
 	const messages: string[] = [];
 	let { pendingMessage, pendingTimestamp } = state;
+	// Emit the buffered message and clear its timestamp before starting another.
 	const flush = () => {
 		if (pendingMessage) { messages.push(pendingMessage); }
 		pendingMessage = null;
@@ -807,19 +826,23 @@ function groupLines(lines: readonly ChatLine[], state: GroupState) {
 
 const timestampPattern = /^\[\s*(\d{2})\s*:\s*(\d{2})\s*:\s*(\d{2})\s*\]\s*/;
 
+// Check for a leading timestamp, allowing spaces introduced by OCR.
 function hasTimestamp(text: string) {
 	return timestampPattern.test(text);
 }
 
+// Return a consistently spaced timestamp key for grouping, or null for an untimed row.
 function getTimestamp(text: string) {
 	const match = text.match(timestampPattern);
 	return match ? `[${match[1]}:${match[2]}:${match[3]}]` : null;
 }
 
+// Remove only the leading timestamp so numbers in the message body survive.
 function stripTimestamp(text: string) {
 	return text.replace(timestampPattern, "").trim();
 }
 
+// Normalize timestamp punctuation and collapse whitespace before comparing or joining rows.
 function normalizeWhitespace(text: string) {
 	return text
 		.replace(timestampPattern, (_match, hour, minute, second) => `[${hour}:${minute}:${second}] `)
@@ -827,29 +850,35 @@ function normalizeWhitespace(text: string) {
 		.trim();
 }
 
+// Keep a materials list pending when it ends at a separator or an incomplete quantity.
 function isUnfinishedMaterialMessage(text: string | null) {
 	if (!text) { return false; }
 	const body = stripTimestamp(text);
 	return isMaterialsGainedMessage(body) && (/\s*,\s*(?:[1-9]\d*)?\s*$/.test(body) || /\b[1-9]\d*\s*x\s*$/i.test(body));
 }
 
+// Identify a materials list even when the buffered text includes its timestamp.
 function isMaterialMessage(text: string | null) {
 	return text !== null && isMaterialsGainedMessage(stripTimestamp(text));
 }
 
+// Detect a spirit announcement whose reward list starts on the next row.
 function isSpiritHeader(text: string | null) {
 	return text !== null && isSpiritRewardMessage(stripTimestamp(text)) && /:\s*$/.test(stripTimestamp(text));
 }
 
+// Recognize a quantity followed by an item name, including counts with thousands separators.
 function isQuantity(text: string) {
 	return /^[1-9][\d,]*\s*x\s+\S/i.test(normalizeWhitespace(stripTimestamp(text)));
 }
 
+// Stop a punctuated skill notification from absorbing an unrelated untimed row.
 function canJoinContinuation(message: string) {
 	const body = stripTimestamp(message);
 	return !(couldStartSkillMessage(body) && /[.!?]\s*$/.test(body));
 }
 
+// Join wrapped text without duplicating timestamps and restore separators between reward entries.
 function joinContinuation(message: string, continuationText: string) {
 	const base = normalizeWhitespace(message);
 	const continuation = normalizeWhitespace(stripTimestamp(continuationText));
@@ -867,12 +896,14 @@ function joinContinuation(message: string, continuationText: string) {
 	return normalizeWhitespace(`${base}${separator}${continuation}`);
 }
 
+// Check whether a later capture repeats or extends the same unfinished line.
 function isSameRepaint(previous: string, current: string) {
 	const prior = normalizeWhitespace(previous);
 	const next = normalizeWhitespace(current);
 	return prior === next || next.startsWith(prior);
 }
 
+// Request a second read when a material list is empty or contains an unrecognized entry.
 function hasIncompleteMaterialEntry(text: string) {
 	const body = stripTimestamp(text);
 	if (/^Materials gained:\s*$/i.test(body)) { return true; }
@@ -881,6 +912,7 @@ function hasIncompleteMaterialEntry(text: string) {
 	return entries.length === 0 || entries.some(entry => !isExplicitMaterialEntry(entry));
 }
 
+// Score a materials read by the number of entries the parser can accept.
 function countCompleteMaterialEntries(text: string) {
 	const materialText = getMaterialsPayload(stripTimestamp(text)) ?? "";
 	return materialText
@@ -891,6 +923,7 @@ function countCompleteMaterialEntries(text: string) {
 		.length;
 }
 
+// Recognize wrapped Junk, part or component names when a quantity was on the previous row.
 function isKnownMaterialContinuation(text: string) {
 	const body = stripTimestamp(text);
 	if (/^Junk[,.]?\s*$/i.test(body)) { return true; }

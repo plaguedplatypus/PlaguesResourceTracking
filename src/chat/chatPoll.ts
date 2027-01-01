@@ -58,6 +58,7 @@ export function createChatPoll(
   let chatFontState: "waiting" | "ready" = "waiting";
   let activeChatFontName: string | null = null;
 
+  // Schedule discovery once and begin staggered polling after a chatbox is found.
   function start() {
     if (startup !== undefined) return;
     startup = window.setTimeout(function () {
@@ -83,6 +84,7 @@ export function createChatPoll(
         showMessage(getChatFontWaitMessage());
         render();
 
+        // Isolate reader failures so a failed capture does not stop the other polling loop.
         const runReaderPoll = (readerName: "chat" | "dialog", read: () => void) => {
           try {
             read();
@@ -111,6 +113,7 @@ export function createChatPoll(
     }, 50);
   }
 
+  // Cancel both startup delays and all reader intervals, allowing a later restart.
   function stop() {
     window.clearTimeout(startup);
     window.clearInterval(discovery);
@@ -154,6 +157,7 @@ export function createChatPoll(
     refreshSettings();
   }
 
+  // Outline the selected box for two seconds, deferring until OCR locates its left edge.
   function showSelectedChat(pos: ChatPosition) {
     if (!pos || !pos.mainbox) return;
     if (!pos.mainbox.leftfound) {
@@ -175,6 +179,7 @@ export function createChatPoll(
     );
   }
 
+  // Commit a newly detected artefact before marking the dialog text as seen.
   function readDialogBox() {
     const result = artifactReader.poll();
     if (!result) return;
@@ -223,6 +228,7 @@ export function createChatPoll(
     });
   }
 
+  // Explain how to resume tracking when no supported font is readable.
   function getChatFontWaitMessage(): string {
     return "Waiting for readable 10pt, 12pt, 14pt, or 16pt chat. Change the RuneScape chat font, then click Find Chat.";
   }
@@ -251,6 +257,7 @@ export function createChatPoll(
 
   return {
     start, stop, selectChat, findChat: refreshChatboxes,
+    // Supply the detected box types in the same order used by saved chat indices.
     chatTypes: () => reader.pos?.boxes.map(box => box.type) ?? [],
   };
 }

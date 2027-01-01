@@ -5,6 +5,7 @@
 ### Changes
 
 - Separated resource tracking, session calculations, pricing and display controls so each can be maintained independently. Existing saves, tracking rules and controls are unchanged.
+- Documented how chat messages become item gains and how manual edits affect tracker counts and session rates.
 
 ## 1.19
 

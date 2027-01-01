@@ -72,6 +72,7 @@ export const trackerSizeDefault = 12;
 export const historyDaysDefault = 30;
 export const progressColorDefault = "#78d86b";
 
+// Fill missing skill preferences while preserving explicit visibility choices.
 export function normalizeSkillSelection(value: unknown): SkillSelection {
   const savedSelection = value as Partial<SkillSelection> | undefined;
   return {
@@ -88,6 +89,7 @@ export function normalizeSkillSelection(value: unknown): SkillSelection {
   };
 }
 
+// Accept whole tracker sizes within the supported range and otherwise use the default.
 export function normalizeTrackerSize(value: unknown): number {
   if (
     typeof value === "number" &&
@@ -101,11 +103,13 @@ export function normalizeTrackerSize(value: unknown): number {
   return trackerSizeDefault;
 }
 
+// Limit saved history retention to the choices offered in Settings.
 export function normalizeHistoryDays(value: unknown): HistoryDays {
   if (value === "forever") return value;
   return value === 90 ? 90 : historyDaysDefault;
 }
 
+// Normalize six-digit hex colors and fall back to the default progress color.
 export function normalizeProgressColor(value: unknown): string {
   return typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value)
     ? value.toLowerCase()
@@ -158,6 +162,7 @@ export function normalizeSaveData(value: unknown): SaveData {
   };
 }
 
+// Read and normalize the tracker save, using defaults for missing or unreadable JSON.
 export function getSaveData(): SaveData {
   const raw = localStorage.getItem(appName);
 
@@ -172,10 +177,12 @@ export function getSaveData(): SaveData {
   }
 }
 
+// Replace the stored tracker snapshot, including counts, preferences and recent gains.
 export function saveData(data: SaveData) {
   localStorage.setItem(appName, JSON.stringify(data));
 }
 
+// Read the latest snapshot before changing a preference so recent item gains survive.
 export function saveSetting<Field extends keyof SaveData>(
   field: Field,
   value: SaveData[Field],

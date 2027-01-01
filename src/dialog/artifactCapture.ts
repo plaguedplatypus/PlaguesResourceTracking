@@ -1,3 +1,4 @@
+// Turn Archaeology dialog reads into individual damaged artefact gains.
 import * as a1lib from "alt1/base";
 import { normalizeTrackedItemName } from "../tracking/SkillTracker";
 import DialogReader from "./DialogReader";
@@ -19,12 +20,14 @@ const damagedArtifactRegex =
 const maxReadFails = 3;
 const readOffsets = [0, -30, -20, 5, 10, 20, 30];
 
+// Keep discovery, failed reads and duplicate suppression local to one dialog reader.
 export function createArtifactReader(): ArtifactCaptureReader {
 	const reader = new DialogReader();
 	let counted = false;
 	let readFails = 0;
 
 	return {
+		// Report a recognized artefact once per detected dialog and retry discovery after repeated misses.
 		poll() {
 			if (!window.alt1) return null;
 
@@ -71,6 +74,7 @@ export function createArtifactReader(): ArtifactCaptureReader {
 			return { item, quantity: 1, source: "archaeology", rawText };
 		},
 
+		// Forget the dialog position and count state after a reader failure.
 		reset() {
 			reader.pos = null;
 			counted = false;

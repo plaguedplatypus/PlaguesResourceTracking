@@ -1,3 +1,4 @@
+// Manage the Settings popup, its pages and the session status shared with the tracker.
 import { mountSession } from "./session";
 import { getSessionStatus, type SessionStatus } from "../session/sessionTracker";
 import type { ChatboxType } from "../chat/chatTypes";
@@ -74,6 +75,7 @@ export function createSettingsWindow(
   let lastStatus = getSessionStatus();
   let exportingSession = false;
 
+  // Open or reuse the popup and focus the requested page.
   function show(page: SettingsPage = "general"): void {
     activePage = page;
 
@@ -89,6 +91,7 @@ export function createSettingsWindow(
     settingsWindow?.focus();
   }
 
+  // Wait for the popup body and bind controls once per window.
   function initialize(): void {
     if (!settingsWindow || settingsWindow.closed) return;
     const doc = settingsWindow.document;
@@ -107,6 +110,7 @@ export function createSettingsWindow(
     refresh();
   }
 
+  // Update the main status even when the Settings controls are unavailable.
   function refresh(): void {
     lastStatus = getSessionStatus();
     updateStatus(document, lastStatus);
@@ -232,6 +236,7 @@ export function createSettingsWindow(
     if (version) version.textContent = `${state.version} Patch Notes`;
   }
 
+  // Select the requested page and mount the session view when needed.
   function showPage(doc: Document, page: SettingsPage): void {
     activePage = page;
     setActivePage(doc, activePage);
@@ -241,6 +246,7 @@ export function createSettingsWindow(
     if (host) mountSession(host);
   }
 
+  // Prepare the popup document with tracker styles and Settings controls.
   function initializeDocument(doc: Document): void {
     doc.head.replaceChildren(...cloneStyles(doc));
     doc.title = "Settings";
@@ -249,6 +255,7 @@ export function createSettingsWindow(
     doc.body.innerHTML = markup();
   }
 
+  // Connect popup events to tracker actions for the lifetime of this document.
   function bindEvents(doc: Document): void {
     const chat = doc.querySelector(".chat") as HTMLSelectElement;
     chat.addEventListener("change", () => {
@@ -399,6 +406,7 @@ export function createSettingsWindow(
   return { show, refresh };
 }
 
+// Copy the tracker styles into the popup so both documents use the same theme.
 function cloneStyles(doc: Document): Node[] {
   const base = doc.createElement("base");
   base.href = document.baseURI;
@@ -411,6 +419,7 @@ function cloneStyles(doc: Document): Node[] {
   ];
 }
 
+// Ask for confirmation in the popup before running the requested action.
 function requestConfirmation(
   doc: Document,
   confirmation: Confirmation,
@@ -458,10 +467,12 @@ function requestConfirmation(
   confirm.textContent = confirmation.confirmLabel;
 
   let confirmed = false;
+  // Dismiss the confirmation and release its event handlers.
   const close = () => {
     doc.removeEventListener("keydown", onKeyDown);
     overlay.remove();
   };
+  // Handle Escape while the confirmation is open.
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key === "Escape") {
       event.preventDefault();
@@ -489,6 +500,7 @@ function requestConfirmation(
   cancel.focus();
 }
 
+// Synchronize the page buttons with the visible Settings panel.
 function setActivePage(doc: Document, page: SettingsPage): void {
   const validPage = page === "skills" || page === "data" || page === "session"
     ? page
@@ -505,6 +517,7 @@ function setActivePage(doc: Document, page: SettingsPage): void {
     });
 }
 
+// Refresh the detected chat choices and select the box used by the reader.
 function updateChatSelector(
   doc: Document,
   state: State,
@@ -536,6 +549,7 @@ const chatTypeLabels: Record<ChatboxType, string> = {
   unknown: "Chat window",
 };
 
+// Reflect a toggle's current state in its appearance and accessible labels.
 function updateSwitch(
   doc: Document,
   selector: string,
@@ -550,6 +564,7 @@ function updateSwitch(
   control.title = title;
 }
 
+// Mark the selected side for item counts.
 function updateCountPosition(doc: Document, position: CountPosition): void {
   doc
     .querySelectorAll<HTMLButtonElement>(".settings-count-position-option")
@@ -560,6 +575,7 @@ function updateCountPosition(doc: Document, position: CountPosition): void {
     });
 }
 
+// Mark the active item layout in the display controls.
 function updateItemDisplay(doc: Document, display: ItemDisplay): void {
   doc
     .querySelectorAll<HTMLButtonElement>(".settings-item-display-option")
@@ -592,6 +608,7 @@ function updateStatus(doc: Document, status: SessionStatus): void {
   }
 }
 
+// Build the Settings pages before binding their controls.
 function markup(): string {
   return `
     <div class="settings-window-panel">
@@ -718,6 +735,7 @@ function markup(): string {
   `;
 }
 
+// Build a labeled switch whose state is populated during refresh.
 function switchMarkup(
   className: string,
   label: string,
@@ -735,6 +753,7 @@ function switchMarkup(
   `;
 }
 
+// Build visibility controls for the skills offered in Settings.
 function trackedSkillsMarkup(): string {
   const skills: ReadonlyArray<{
     skill: TrackableSkill;

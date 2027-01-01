@@ -1,3 +1,4 @@
+// Share material names and component tiers between Invention parsing and manual selection.
 export type ComponentTier = "ancient" | "rare" | "uncommon";
 export type MaterialSuffix = "parts" | "components";
 export type InventionMaterialFilter = ComponentTier | "common";
@@ -134,19 +135,23 @@ const inventionMaterialOptions: readonly InventionOption[] = componentTiers.redu
 	})),
 ]).sort((a, b) => a.item.localeCompare(b.item));
 
+// Return the alphabetized menu entries with their filter and source metadata.
 export function getInventionOption(): readonly InventionOption[] {
 	return inventionMaterialOptions;
 }
 
+// Look up a part name without its parts suffix.
 function isKnownPart(root: string): boolean {
 	return parts.has(root.toLowerCase());
 }
 
+// Search all component tiers for a case-insensitive root name.
 function isKnownComponent(root: string): boolean {
 	const normalized = root.toLowerCase();
 	return componentTiers.some(([, roots]) => roots.has(normalized));
 }
 
+// Check the catalog matching the suffix so a part cannot be mistaken for a component.
 export function isKnownMaterial(
 	root: string,
 	suffix: MaterialSuffix
@@ -156,6 +161,7 @@ export function isKnownMaterial(
 		: isKnownComponent(root);
 }
 
+// Return the component's filter tier, or null for an unknown root.
 export function getComponentTier(
 	root: string
 ): ComponentTier | null {

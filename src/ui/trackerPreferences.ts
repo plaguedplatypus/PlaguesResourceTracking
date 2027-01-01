@@ -11,6 +11,7 @@ export function createTrackerPreferences(
 ) {
   const { render, updateInventionFilterUi, updateArchFilterUi, updateSkillTabs } = tabs;
 
+  // Toggle porter-based fishing tracking and refresh the tracker and Settings.
   function togglePorters() {
     updateSetting("fishingUsePorters", !settings.fishingUsePorters);
 
@@ -18,6 +19,7 @@ export function createTrackerPreferences(
     render();
   }
 
+  // Switch between short and full Invention names in the item list.
   function toggleShortNames() {
     updateSetting("shortInventionNames", !settings.shortInventionNames);
 
@@ -25,14 +27,17 @@ export function createTrackerPreferences(
     render();
   }
 
+  // Apply the saved count alignment to the tracker layout.
   function updateCountPositionUi() {
     document.body.classList.toggle("counts-left", settings.countPosition === "left");
   }
 
+  // Apply the selected item layout through the document's CSS classes.
   function updateItemDisplayUi() {
     document.body.classList.toggle("item-display-list", settings.itemDisplay === "list");
   }
 
+  // Save a changed count alignment and synchronize both windows.
   function setCountPosition(position: CountPosition) {
     if (settings.countPosition === position) return;
     updateSetting("countPosition", position);
@@ -41,6 +46,7 @@ export function createTrackerPreferences(
     refreshSettings();
   }
 
+  // Save a changed layout and synchronize both windows.
   function setItemDisplay(display: ItemDisplay) {
     if (settings.itemDisplay === display) return;
     updateSetting("itemDisplay", display);
@@ -49,6 +55,7 @@ export function createTrackerPreferences(
     refreshSettings();
   }
 
+  // Toggle item icons on the All tab and redraw the list.
   function toggleAllIcons() {
     updateSetting("showAllTabIcons", !settings.showAllTabIcons);
 
@@ -56,6 +63,7 @@ export function createTrackerPreferences(
     render();
   }
 
+  // Update goal progress visibility in the tracker and Settings.
   function toggleGoalProgress() {
     updateSetting("showGoalProgress", !settings.showGoalProgress);
 
@@ -63,11 +71,13 @@ export function createTrackerPreferences(
     refreshSettings();
   }
 
+  // Preview a normalized progress color and save it only when requested.
   function setProgressColor(value: string, persist: boolean) {
     updateSetting("progressColor", normalizeProgressColor(value), persist);
     updateGoalDisplayUi();
   }
 
+  // Toggle the Invention filter control and redraw the affected list.
   function toggleInventionFilter() {
     updateSetting("showInventionFilter", !settings.showInventionFilter);
 
@@ -76,6 +86,7 @@ export function createTrackerPreferences(
     render();
   }
 
+  // Toggle the dig site filter control and redraw the affected list.
   function toggleArchFilter() {
     updateSetting("showArchFilter", !settings.showArchFilter);
 
@@ -84,6 +95,7 @@ export function createTrackerPreferences(
     render();
   }
 
+  // Toggle artefact visibility and refresh the item list.
   function toggleArchArtefacts() {
     updateSetting("showArchArtefacts", !settings.showArchArtefacts);
 
@@ -91,6 +103,7 @@ export function createTrackerPreferences(
     render();
   }
 
+  // Save one skill's visibility and reconcile the tabs before rendering items.
   function setSkillVisible(skill: TrackableSkill, visible: boolean) {
     if (settings.visibleSkills[skill] === visible) return;
 
@@ -101,6 +114,7 @@ export function createTrackerPreferences(
     render();
   }
 
+  // Toggle the separate Unknown section on the All tab.
   function toggleUnknownSection() {
     updateSetting("hideUnknownSection", !settings.hideUnknownSection);
 
@@ -108,15 +122,18 @@ export function createTrackerPreferences(
     render();
   }
 
+  // Apply the current tracker size in pixels.
   function updateTrackerSizeUi() {
     tracker.style.setProperty("--tracker-size", `${settings.trackerSize}px`);
   }
 
+  // Apply goal visibility and color to existing rows through CSS.
   function updateGoalDisplayUi() {
     document.body.classList.toggle("hide-goal-progress", !settings.showGoalProgress);
     document.documentElement.style.setProperty("--progress", settings.progressColor);
   }
 
+  // Preview a supported tracker size and save it only when requested.
   function setTrackerSize(value: number, persist: boolean) {
     updateSetting("trackerSize", normalizeTrackerSize(value), persist);
     updateTrackerSizeUi();
@@ -124,6 +141,7 @@ export function createTrackerPreferences(
     refreshSettings();
   }
 
+  // Apply the current layout and goal styles without writing preferences.
   function applyDisplay() {
     updateCountPositionUi();
     updateItemDisplayUi();

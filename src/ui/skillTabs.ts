@@ -74,6 +74,7 @@ export function createSkillTabs(
     if (skill === "hunter") hunterMenu.update();
   });
 
+  // Synchronize the tab strip and its collapse control.
   function updateTabsCollapsedUi() {
     document.body.classList.toggle("tabs-collapsed", tabsCollapsed);
 
@@ -83,12 +84,14 @@ export function createSkillTabs(
     tabsToggleButton.title = tabsCollapsed ? "Exit Compact Mode" : "Compact Mode";
   }
 
+  // Check whether the current skill preferences allow this tab.
   function isTabVisible(skill: Exclude<SkillType, "all">) {
     return skill === "seren"
       ? settings.visibleSkills.seren || settings.visibleSkills.fire
       : settings.visibleSkills[skill];
   }
 
+  // Show the Invention filter only when enabled on its tab.
   function updateInventionFilterUi() {
     if (!inventionFilters) return;
 
@@ -100,6 +103,7 @@ export function createSkillTabs(
     }
   }
 
+  // Keep the Divination add menu tied to its tab.
   function updateDivinationAddUi() {
     const visible = settings.activeTab === "divination";
     divinationAdd.classList.toggle("visible", visible);
@@ -109,6 +113,7 @@ export function createSkillTabs(
     }
   }
 
+  // Keep the Hunter add menu tied to its tab.
   function updateHunterAddUi() {
     const visible = settings.activeTab === "hunter";
     hunterAdd.classList.toggle("visible", visible);
@@ -118,6 +123,7 @@ export function createSkillTabs(
     }
   }
 
+  // Show the dig site filter only when enabled on the Archaeology tab.
   function updateArchFilterUi() {
     if (!archFilters) return;
 
@@ -127,6 +133,7 @@ export function createSkillTabs(
     );
   }
 
+  // Apply skill visibility and reconcile the active tab with the visible choices.
   function updateSkillTabs() {
     const enabledSkills = (Object.keys(settings.visibleSkills) as TrackableSkill[]).filter(
       (skill): skill is Exclude<SkillType, "all"> =>
@@ -170,6 +177,7 @@ export function createSkillTabs(
     updateSkillTabScrollButtons();
   }
 
+  // Reflect the selected dig site in the Archaeology filter control.
   function updateArchFilterButton() {
     if (!archFilterButton) return;
 
@@ -179,6 +187,7 @@ export function createSkillTabs(
     archFilterButton.innerText = `Dig Site: ${activeFilter!.label}`;
   }
 
+  // Reflect the selected material group in the Invention filter control.
   function updateInventionFilterButton() {
     if (!inventionFilterButton) return;
 
@@ -188,6 +197,7 @@ export function createSkillTabs(
     inventionFilterButton.innerText = `Filter: ${activeFilter!.label}`;
   }
 
+  // Refresh the actions available for the active tab and its items.
   function updateTabToolbar(hasItems: boolean) {
     const hasControls =
       (settings.activeTab === "invention" && settings.showInventionFilter) ||
@@ -209,6 +219,7 @@ export function createSkillTabs(
     sortTitle.textContent = getSortedGroupLabel();
   }
 
+  // Resolve the selected skill's label for tab actions.
   function getActiveTabLabel() {
     if (settings.activeTab === "all") return "All Items";
     if (settings.activeTab === "seren") return "Spirits Rewards";
@@ -216,12 +227,14 @@ export function createSkillTabs(
     return titleCase(settings.activeTab);
   }
 
+  // Choose the group heading for the active sort mode.
   function getSortedGroupLabel() {
     if (settings.sortMode === "recent") return "Recent";
     if (settings.sortMode === "alpha") return "A-Z";
     return "Count";
   }
 
+  // Measure one tab step in pixels, using the default when layout is unavailable.
   function getSkillTabScrollStep() {
     const tab = skillTabs.querySelector(".skill-tab") as HTMLElement | null;
     if (!tab) return 28;
@@ -232,6 +245,7 @@ export function createSkillTabs(
     return tab.getBoundingClientRect().width + gap;
   }
 
+  // Update the scroll controls to reflect overflow and the current scroll position.
   function updateSkillTabScrollButtons() {
     const maxScrollLeft = skillTabs.scrollWidth - skillTabs.clientWidth;
 
@@ -291,6 +305,7 @@ export function createSkillTabs(
     });
   });
 
+  // Save the next sort mode and redraw the active list.
   function cycleSortMode() {
     const next = settings.sortMode === "recent" ? "alpha" : settings.sortMode === "alpha" ? "count" : "recent";
     updateSetting("sortMode", next);
@@ -298,6 +313,7 @@ export function createSkillTabs(
     render();
   }
 
+  // Delete matching tracker records including goals. The All tab clears every item.
   function clearTab() {
     const data = getSaveData();
     editor.clearDrafts();
@@ -331,18 +347,21 @@ export function createSkillTabs(
     render();
   }
 
+  // Check whether clearing the active tab would remove any records.
   function hasItemsInTab() {
     const items = Object.values(getSaveData().items);
 
     return items.some(isItemInActiveTab);
   }
 
+  // Check whether any count in the active tab would change on reset.
   function hasCountsInTab() {
     return Object.values(getSaveData().items).some(
       (item) => item.count !== 0 && isItemInActiveTab(item),
     );
   }
 
+  // Zero counts in the active tab while retaining items and goals.
   function resetTabCounts() {
     const data = getSaveData();
     editor.cancelCount();
@@ -357,6 +376,7 @@ export function createSkillTabs(
     render();
   }
 
+  // Toggle the actions for a populated tab and enable reset only for nonzero counts.
   function toggleTabActionsMenu() {
     if (!hasItemsInTab()) return;
 
@@ -365,6 +385,7 @@ export function createSkillTabs(
     tabResetCountsButton.disabled = !hasCountsInTab();
   }
 
+  // Hide the actions menu and mark its trigger as collapsed.
   function closeTabActionsMenu() {
     tabActionsMenu.hidden = true;
     tabResetButton.setAttribute("aria-expanded", "false");
@@ -423,6 +444,7 @@ export function createSkillTabs(
     render();
   });
 
+  // Apply the saved tab, filters, menus and scroll state at startup.
   function initialize() {
     document.querySelectorAll(".skill-tab").forEach((btn) => {
       btn.classList.remove("active");
@@ -450,6 +472,7 @@ export function createSkillTabs(
     updateSkillTabScrollButtons();
   }
 
+  // Close the old editor and reconcile tab controls with restored settings.
   function restoreSelection() {
     editor.close();
     updateInventionFilterUi();

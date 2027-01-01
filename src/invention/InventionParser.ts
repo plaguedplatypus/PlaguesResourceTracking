@@ -1,3 +1,4 @@
+// Parse disassembly lists and incidental Invention rewards into tracker updates.
 import { getComponentTier, isKnownMaterial,	MaterialSuffix, } from "./components";
 import { getMaterialsPayload, isIgnoredMessage, isMaterialsGainedMessage, } from "../tracking/trackerMessages";
 
@@ -66,6 +67,7 @@ export function processInventionMaterials(
 	return buildParseResult(entries);
 }
 
+// Recognize potential Invention lines before requiring a complete material entry.
 export function couldStartInventionMessage(text: string): boolean {
 	const cleanLine = normalizeInventionMessage(text);
 	if (isIgnoredMessage(cleanLine)) return false;
@@ -92,6 +94,7 @@ function buildParseResult(
 	};
 }
 
+// Parse a received quantity and material name, accepting thousands separators.
 function parseReceived(
 	text: string
 ): Material | null {
@@ -106,6 +109,7 @@ function parseReceived(
 	);
 }
 
+// Require a quantity, an x separator and a complete material name.
 function parseExplicitEntry(
 	text: string
 ): Material | null {
@@ -119,6 +123,7 @@ function parseExplicitEntry(
 	return parseEntry(match[1], match[2]);
 }
 
+// Accept a recognized material at the start of a League reward even when more text follows.
 function parseLeagueEntry(text: string): Material | null {
 	const explicitEntry = parseExplicitEntry(text);
 	if (explicitEntry) return explicitEntry;
@@ -131,6 +136,7 @@ function parseLeagueEntry(text: string): Material | null {
 	return parseEntry(match[1], match[2]);
 }
 
+// Validate a positive whole quantity and resolve Junk or a known material and suffix.
 function parseEntry(
 	amountText: string,
 	materialText: string
@@ -165,10 +171,12 @@ function parseEntry(
 	};
 }
 
+// Let the OCR reader score candidate lines using the same validation as the parser.
 export function isExplicitMaterialEntry(text: string): boolean {
 	return parseExplicitEntry(text) !== null;
 }
 
+// Assign the source and display color used by the Invention filters.
 function toUpdate(
 	entry: Material
 ): MaterialUpdate {
@@ -190,6 +198,7 @@ function toUpdate(
 	};
 }
 
+// Collapse OCR spacing while keeping commas between material entries.
 function normalizeInventionMessage(text: string): string {
 	return text
 		.replace(/\s+/g, " ")

@@ -25,6 +25,7 @@ const tabs = createSkillTabs(tracker, showMessage, refreshSettings);
 const preferences = createTrackerPreferences(tracker, tabs, refreshSettings);
 const chat = createChatPoll(tabs.render, refreshSettings, showMessage);
 const settingsWindow = createSettingsWindow({
+  // Combine live reader and session information with current preferences for the Settings window.
   getState: () => ({
     chatTypes: chat.chatTypes(),
     selectedChat: getSaveData().chat || "0",
@@ -53,6 +54,7 @@ const settingsWindow = createSettingsWindow({
   ...preferences.actions,
   setHistoryDays,
   exportData,
+  // Refresh the tracker controls only after the backup has been applied.
   importData: file => importData(file, restoreTracker, showMessage),
   showPatchNotes,
 });

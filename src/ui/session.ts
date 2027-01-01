@@ -226,6 +226,7 @@ function updateRows(doc: Document, summary: Summary, id: string, timeOnly: boole
 
   const items = Object.entries(summary.items).map(([id, item]) => ({ id, ...getItemMetrics(item, summary) }));
   if (sort) {
+    // Select the numeric value for the active session sort column.
     const metric = (entry: typeof items[number]) => {
       if (sort.field === "count") return entry.item.count;
       if (sort.field === "perHour") return entry.perHour;
