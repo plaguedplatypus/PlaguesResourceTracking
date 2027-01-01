@@ -8,7 +8,7 @@ import { getOptions as getHunterOptions, groups as hunterGroups, } from "./track
 import { getUpdateId, parseSkillMessage } from "./tracking/SkillTracker";
 import { isIgnoredMessage } from "./tracking/trackerMessages";
 import { hasSeenMessage, markSeenMessage } from "./tracking/processedMessages";
-import { clearSession, exportSessionCsv, formatElapsed, formatGp, formatPerHour, getActivityExport, getCachedPrice, getCurrentItemRate, getHistoryDays, getPrice, getSessionStatus, hasSession, hasSessionData, importActivity, recordSession, setHistoryDays, } from "./ui/session";
+import { type SessionGain, clearSession, exportSessionCsv, formatElapsed, formatGp, formatPerHour, getActivityExport, getCachedPrice, getCurrentItemRate, getHistoryDays, getPrice, hasSession, hasSessionData, importActivity, recordSession, setHistoryDays, } from "./ui/session";
 import { trackerVersion } from "./updates/updateNotes";
 import { showPatchNotes, } from "./updates/patchNotes";
 import ChatReader, { ChatPosition } from "./chat/ChatReader";
@@ -178,7 +178,6 @@ const settingsWindow = createSettingsWindow({
     hideUnknownSection,
     trackerSize,
     historyDays: getHistoryDays(),
-    sessionStatus: getSessionStatus(),
     hasSession: hasSession(),
     canExportSession: hasSessionData(),
     version: trackerVersion,
@@ -330,28 +329,40 @@ function readDialogBox() {
   markSeenMessage(result.rawText);
 }
 
-// Batch tracker saves and renders per poll. Record session gains as each message is processed.
+// Keep gain order and timestamps while committing both trackers once per poll.
 function createPollTransaction() {
   let data: SaveData | null = null;
-  let dirty = false;
+  const gains: SessionGain[] = [];
+  let affectsView = false;
   const highlightedItems = new Set<string>();
+  const priceRequests = new Map<string, string>();
 
   return {
     increment(updates: ItemUpdate[], highlightItem?: string) {
       if (updates.length === 0) return;
 
       data ??= getSaveData();
-      applyItemUpdatesToData(data, updates);
-      recordSessionSafely(updates);
+      const timestamp = Date.now();
+      for (const update of updates) {
+        const id = getUpdateId(update);
+        const previous = data.items[id];
+        if (previous && isItemInActiveTab(previous)) affectsView = true;
+        applyItemUpdate(data, id, update, timestamp);
+        const item = data.items[id];
+        if (isItemInActiveTab(item)) affectsView = true;
+        if (item.count > 0 && item.price === undefined) priceRequests.set(id, update.item);
+      }
+      gains.push({ updates, timestamp });
       buildHighlightedItems(updates, highlightItem).forEach((item) =>
         highlightedItems.add(item),
       );
-      dirty = true;
     },
     commit() {
-      if (!dirty || !data) return;
+      if (!data || !gains.length) return;
+      recordSessionSafely(gains);
       saveData(data);
-      render(highlightedItems, data);
+      for (const [id, name] of priceRequests) void saveItemPrice(id, name);
+      if (affectsView) render(highlightedItems, data);
     },
   };
 }
@@ -476,12 +487,13 @@ function ensureItem(data: SaveData, item: string) {
   }
 }
 
+// Apply one gain to the tracker snapshot shared by this poll.
 function applyItemUpdate(
   data: SaveData,
+  id: string,
   update: ItemUpdate,
   timestamp: number,
 ) {
-  const id = getUpdateId(update);
   ensureItem(data, id);
 
   const trackedItem = data.items[id];
@@ -499,12 +511,9 @@ function applyItemUpdate(
   if (update.source) {
     trackedItem.source = update.source;
   }
-
-  if (trackedItem.count > 0 && trackedItem.price === undefined) {
-    void saveItemPrice(id, update.item);
-  }
 }
 
+// Save the resolved price and update only the open editor, preserving draft inputs.
 async function saveItemPrice(item: string, itemName: string) {
   try {
     const price = await getPrice(itemName);
@@ -517,20 +526,19 @@ async function saveItemPrice(item: string, itemName: string) {
 
     trackedItem.price = price;
     saveData(data);
-    render();
+    if (openSettingsItem === item) {
+      const row = tracker.querySelector<HTMLElement>(".item-row.settings-open");
+      if (row?.dataset.item === item) showItemPrice(row, trackedItem, price);
+    }
   } catch (error) {
     console.warn("Item price lookup failed", error);
   }
 }
 
-function applyItemUpdatesToData(data: SaveData, updates: ItemUpdate[]) {
-  const timestamp = Date.now();
-  for (const update of updates) applyItemUpdate(data, update, timestamp);
-}
-
-function recordSessionSafely(updates: ItemUpdate[]) {
+// Keep a session failure from preventing the main tracker save.
+function recordSessionSafely(gains: SessionGain[]) {
   try {
-    recordSession(updates);
+    recordSession(gains);
   } catch (error) {
     console.warn("Session update failed", error);
   }
@@ -551,14 +559,11 @@ function buildHighlightedItems(updates: ItemUpdate[], highlightItem?: string) {
   return highlightedItems;
 }
 
+// Standalone gains use the same commit path as a chat poll.
 function incrementItems(updates: ItemUpdate[], highlightItem?: string) {
-  if (updates.length === 0) return;
-
-  const data = getSaveData();
-  applyItemUpdatesToData(data, updates);
-  recordSessionSafely(updates);
-  saveData(data);
-  render(buildHighlightedItems(updates, highlightItem), data);
+  const transaction = createPollTransaction();
+  transaction.increment(updates, highlightItem);
+  transaction.commit();
 }
 
 function incrementItem(
@@ -907,7 +912,14 @@ function showItemRate(row: HTMLElement, item: string, itemData: TrackedItem) {
   itemRateTimer = window.setInterval(refresh, 1000);
 }
 
-// Render a tracked item with goal progress and optional editing controls.
+// Fill both price fields on initial render and when a pending lookup completes.
+function showItemPrice(row: HTMLElement, item: TrackedItem, price: number | null | undefined) {
+  const [unit, total] = row.querySelectorAll<HTMLElement>(".item-prices strong");
+  unit.textContent = typeof price === "number" ? formatGp(price) : "—";
+  total.textContent = typeof price === "number" ? formatGp(item.count * price) : "—";
+}
+
+// Build a tracker row and initialize live values for the open editor.
 function renderItemRow(
   item: string,
   itemData: TrackedItem,
@@ -991,21 +1003,13 @@ function renderItemRow(
   let statsHtml = "";
 
   if (settingsOpen) {
-    const price = itemData.price === undefined
-      ? getCachedPrice(itemData.displayName || item)
-      : itemData.price;
-    const unitPrice = typeof price === "number" ? formatGp(price) : "—";
-    const totalValue = typeof price === "number"
-      ? formatGp(itemData.count * price)
-      : "—";
-
     statsHtml = `
 		<div class="item-stats">
 			<span title="Based on time spent gathering this item during the current session">Current Per/Hr: <strong class="item-rate"></strong></span>
 			${hasGoal ? '<span title="Estimated time gathering this item to reach the goal (hours:minutes:seconds)">Goal ETA: <strong class="goal-eta"></strong></span>' : ""}
 			<div class="item-prices">
-				<span>Price: <strong>${unitPrice}</strong></span>
-				<span>Total Value: <strong>${totalValue}</strong></span>
+				<span>Price: <strong></strong></span>
+				<span>Total Value: <strong></strong></span>
 			</div>
 		</div>
 	`;
@@ -1064,7 +1068,13 @@ function renderItemRow(
   }
 
   tracker.appendChild(row);
-  if (settingsOpen) showItemRate(row, item, itemData);
+  if (settingsOpen) {
+    const price = itemData.price === undefined
+      ? getCachedPrice(itemData.displayName || item)
+      : itemData.price;
+    showItemPrice(row, itemData, price);
+    showItemRate(row, item, itemData);
+  }
 }
 
 function sortItems(items: string[], data: SaveData) {

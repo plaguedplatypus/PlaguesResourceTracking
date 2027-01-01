@@ -6,6 +6,15 @@ type ReleaseNote = {
 
 const releaseHistory: ReleaseNote[] = [
 	{
+		version: "v1.18",
+		title: "Tracker and session performance",
+		items: [
+			"Gains from each chat scan are saved together. Each item keeps its own gathering timer.",
+			"Session tables update values in place and skip unnecessary refreshes when hidden or idle.",
+			"Price updates no longer rebuild the item list while you're editing a count or goal.",
+		],
+	},
+	{
 		version: "v1.17",
 		title: "Item rates and goal estimates",
 		items: [

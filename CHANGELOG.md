@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.18
+
+### Changes
+
+- The tracker saves gains from each chat scan together while keeping each item's gathering time separate.
+- Session tables update changing values in place and skip background refreshes when hidden or idle.
+- The tracker reuses cached prices and updates the open item's price and total value without rebuilding the item list.
+
 ## 1.17
 
 ### Changes

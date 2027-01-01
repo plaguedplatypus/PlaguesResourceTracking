@@ -1,6 +1,6 @@
 import {
   mountSession,
-  refreshSession,
+  getSessionStatus,
   type SessionStatus,
 } from "./session";
 import type { ChatboxType } from "../chat/chatTypes";
@@ -26,7 +26,6 @@ type State = {
   hideUnknownSection: boolean;
   trackerSize: number;
   historyDays: HistoryDays;
-  sessionStatus: SessionStatus;
   hasSession: boolean;
   canExportSession: boolean;
   version: string;
@@ -68,12 +67,14 @@ type Confirmation = {
   confirmLabel: string;
 };
 
+// Coordinate the Settings popup and tracker activity indicator.
 export function createSettingsWindow(
 	actions: Actions,
 ): windowController {
   let settingsWindow: Window | null = null;
   let initializedWindow: Window | null = null;
   let activePage: SettingsPage = "general";
+  let lastStatus = getSessionStatus();
 
   function show(page: SettingsPage = "general"): void {
     activePage = page;
@@ -109,8 +110,8 @@ export function createSettingsWindow(
   }
 
   function refresh(): void {
-    const state = actions.getState();
-    updateStatus(document, state.sessionStatus);
+    lastStatus = getSessionStatus();
+    updateStatus(document, lastStatus);
 
     if (
       !settingsWindow ||
@@ -121,6 +122,7 @@ export function createSettingsWindow(
     }
 
     const doc = settingsWindow.document;
+    const state = actions.getState();
     updateChatSelector(doc, state);
     updateSwitch(
       doc,
@@ -229,8 +231,6 @@ export function createSettingsWindow(
 
     const version = doc.querySelector(".settings-version-label");
     if (version) version.textContent = `${state.version} Patch Notes`;
-
-    if (activePage === "session") refreshSession();
   }
 
   function showPage(doc: Document, page: SettingsPage): void {
@@ -239,7 +239,7 @@ export function createSettingsWindow(
     if (activePage !== "session") return;
 
     const host = doc.querySelector(".settings-session-host") as HTMLElement | null;
-    if (host) mountSession(host, refresh);
+    if (host) mountSession(host);
   }
 
   function initializeDocument(doc: Document): void {
@@ -263,6 +263,7 @@ export function createSettingsWindow(
       .forEach((button) => {
         button.addEventListener("click", () => {
           showPage(doc, button.dataset.page as SettingsPage);
+          if (activePage === "data") refresh();
         });
       });
     doc.querySelector(".find-chat")?.addEventListener("click", actions.findChat);
@@ -380,7 +381,14 @@ export function createSettingsWindow(
     });
   }
 
-  window.setInterval(refresh, 1000);
+  // Only the activity indicator changes with time. Refresh data controls on transitions.
+  window.setInterval(() => {
+    const status = getSessionStatus();
+    if (status === lastStatus) return;
+    lastStatus = status;
+    if (activePage === "data") refresh();
+    else updateStatus(document, status);
+  }, 1000);
   return { show, refresh };
 }
 
@@ -555,6 +563,7 @@ function updateItemDisplay(doc: Document, display: ItemDisplay): void {
     });
 }
 
+// Keep the main tracker indicator in sync even with Settings closed.
 function updateStatus(doc: Document, status: SessionStatus): void {
   const quickButton = doc.querySelector(
     ".session-quick-button",
@@ -568,7 +577,7 @@ function updateStatus(doc: Document, status: SessionStatus): void {
           ? "Run ended"
           : "Waiting for a gain";
 
-  if (quickButton) {
+  if (quickButton && !quickButton.classList.contains(status)) {
     quickButton.classList.remove("running", "paused", "ended", "idle");
     quickButton.classList.add(status);
     quickButton.title = `Activity: ${statusText}`;

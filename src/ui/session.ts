@@ -5,6 +5,9 @@ import "./session.css";
 
 export type SessionStatus = "idle" | "running" | "paused" | "ended";
 
+// One message can award multiple items at the same instant.
+export type SessionGain = { updates: ItemUpdate[]; timestamp: number };
+
 type ItemUpdate = {
   item: string;
   amount: number;
@@ -74,14 +77,26 @@ let daysKept = getSaveData().historyDays ?? historyDaysDefault;
 
 let activity = loadActivity();
 let sessionRoot: HTMLElement | null = null;
-let refreshApp: (() => void) | null = null;
+let retainedDay = "";
+let datesChanged = true;
+let renderedActiveMs = -1;
+let nextPriceExpiry = Infinity;
+let priceCache = loadPriceCache();
 let view: View = "run";
 let selectedDay = dayKey(Date.now());
 let followToday = true;
+const itemNames = new Intl.Collator(undefined, { sensitivity: "base" });
 const sorts: Partial<Record<SortTable, Sort>> = {};
 let saveWarningShown = false;
 
 const pendingPrices = new Map<string, Promise<void>>();
+
+// Other tracker windows can replace or clear the shared price cache.
+window.addEventListener("storage", (event) => {
+  if (event.key !== priceCacheId && event.key !== null) return;
+  priceCache = loadPriceCache();
+  refreshSession();
+});
 
 if (activity.run) {
   const lastSeen = activity.run.seenAt ?? activity.run.lastGainAt;
@@ -91,15 +106,19 @@ settle(Date.now());
 saveActivity();
 window.setInterval(() => {
   const now = Date.now();
-  settle(now);
+  let changed = settle(now);
   if (activity.run && now - (activity.run.seenAt ?? activity.run.lastGainAt) >= heartbeatMs) {
     activity.run.seenAt = now;
-    saveActivity();
+    changed = true;
   }
-  refreshSession();
+  if (changed) saveActivity();
+  refreshSession("tick");
 }, 1000);
 window.addEventListener("pagehide", () => {
-  if (activity.run) finishRun(Date.now());
+  if (!activity.run) return;
+  finishRun(Date.now());
+  trimDays();
+  saveActivity();
 });
 
 export function getSessionStatus(): SessionStatus {
@@ -135,13 +154,13 @@ export function hasSessionData(): boolean {
 // Clear the current run, its item rates and saved history.
 export function clearSession(): void {
   activity = { version: 2, days: {} };
+  datesChanged = true;
   saveActivity();
   refreshSession();
-  refreshApp?.();
 }
 
 export function getActivityExport(): Activity {
-  settle(Date.now());
+  if (settle(Date.now())) saveActivity();
   return JSON.parse(JSON.stringify(activity)) as Activity;
 }
 
@@ -158,29 +177,23 @@ export function importActivity(value: unknown, days: HistoryDays): void {
   trimDays();
   saveActivity();
   refreshSession();
-  refreshApp?.();
 }
 
-// Record one gain event and refresh the session totals and prices.
-export function recordSession(updates: ItemUpdate[]): void {
-  if (updates.length === 0) return;
-
-  const now = Date.now();
-  settle(now);
-  let run = activity.run;
-  if (!run) {
-    run = { startedAt: now, lastGainAt: now, seenAt: now, activeMs: 0, items: {} };
-    activity.run = run;
+// Apply each message at its capture time, then persist and render the whole poll once.
+export function recordSession(gains: SessionGain[]): void {
+  if (!gains.length) return;
+  const names = new Set<string>();
+  for (const { updates, timestamp } of gains) {
+    settle(timestamp);
+    const run = activity.run ??= {
+      startedAt: timestamp, lastGainAt: timestamp, seenAt: timestamp, activeMs: 0, items: {},
+    };
+    recordRunGains(run, updates, timestamp);
+    for (const update of updates) names.add(update.item);
   }
-
-  recordRunGains(run, updates, now);
-  for (const update of updates) {
-    void ensurePriceForItem(update.item);
-  }
-
+  for (const name of names) void ensurePriceForItem(name);
   saveActivity();
   refreshSession();
-  refreshApp?.();
 }
 
 // A reward can arrive between catches, so each interval has its own idle deadline.
@@ -213,15 +226,12 @@ function recordRunGains(run: Run, updates: ItemUpdate[], now: number): void {
   }
 }
 
-export function mountSession(
-  host: HTMLElement,
-  onChange?: () => void,
-): void {
-  if (onChange) refreshApp = onChange;
-
+// Reuse the popup shell when switching back to the Session page.
+export function mountSession(host: HTMLElement): void {
   if (sessionRoot?.parentElement !== host) {
     host.innerHTML = renderShellHtml();
     sessionRoot = host.querySelector("#session-root");
+    datesChanged = true;
     bindSessionEvents(sessionRoot);
   }
 
@@ -231,7 +241,7 @@ export function mountSession(
 
 // Export the same daily item rates as the table, retaining the day's active_seconds column.
 export function exportSessionCsv(): void {
-  settle(Date.now());
+  if (settle(Date.now())) saveActivity();
   if (!hasSessionData()) return;
 
   const rows: Array<Array<string | number>> = [[
@@ -304,9 +314,11 @@ function nextDay(time: number): number {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1).getTime();
 }
 
-function trimDays(): boolean {
+// Recheck retention on load, date changes, imports and retention changes.
+function trimDays(today = dayKey(Date.now())): boolean {
+  retainedDay = today;
+  datesChanged = true;
   let changed = false;
-  const today = dayKey(Date.now());
   let first: string | undefined;
   if (daysKept !== "forever") {
     const cutoff = new Date();
@@ -327,13 +339,19 @@ function trimDays(): boolean {
   return changed;
 }
 
-function settle(now: number): void {
+// Close expired runs and check retention. The caller saves any changes with its batch.
+function settle(now: number): boolean {
   const run = activity.run;
   if (run) {
     const end = Math.min(run.lastGainAt + runGapMs, nextDay(run.startedAt));
-    if (now >= end) finishRun(end);
+    if (now >= end) {
+      finishRun(end);
+      trimDays();
+      return true;
+    }
   }
-  if (trimDays()) saveActivity();
+  const today = dayKey(now);
+  return today !== retainedDay && trimDays(today);
 }
 
 function getActiveMs(run: Run, now: number): number {
@@ -383,10 +401,6 @@ function finishRun(now: number): void {
   activity.days[date] = day;
   activity.lastRun = { ...run, ...summary, endedAt: end };
   activity.run = undefined;
-  trimDays();
-  saveActivity();
-  refreshSession();
-  refreshApp?.();
 }
 
 // Reuse the live table's snapshot so both tables reflect the same instant.
@@ -441,7 +455,7 @@ function getItemMetrics(item: Item, summary: Summary) {
 }
 
 // Render the selected summary and the current day's totals when the session tab is open.
-export function refreshSession(): void {
+function refreshSession(reason: "tick" | "change" = "change"): void {
   const root = sessionRoot;
   const viewWindow = root?.ownerDocument.defaultView;
   if (!root?.isConnected || !viewWindow || viewWindow.closed) {
@@ -449,17 +463,36 @@ export function refreshSession(): void {
     return;
   }
 
+  if (root.closest("[hidden]")) return;
+
+  // A clock tick cannot change completed history or a fully paused run.
+  const now = Date.now();
+  const live = view === "run" || followToday;
+  const activeMs = live && activity.run ? getActiveMs(activity.run, now) : 0;
+  const pricesExpired = now >= nextPriceExpiry;
+  const timeOnly = reason === "tick" && !datesChanged && !pricesExpired;
+  if (timeOnly && activeMs === renderedActiveMs) return;
+  if (pricesExpired) void ensurePrices();
+  renderedActiveMs = activeMs;
+  nextPriceExpiry = Infinity;
   const doc = root.ownerDocument;
   const summary = getShown();
-  updateChrome(doc, summary);
+  if (timeOnly) {
+    setText(doc, "session-active-time", formatElapsed(summary.activeMs));
+    if (view === "run") setText(doc, "session-status", getSessionStatus() === "running" ? "Active" : "Idle");
+  } else {
+    updateChrome(doc, summary);
+  }
   updateTotals(doc, summary);
-  updateRows(doc, summary);
+  updateRows(doc, summary, "session-items", timeOnly);
   if (view === "run") {
     const today = getDay(dayKey(Date.now()), summary);
-    const total = getTotal(today);
-    setText(doc, "session-today-total-value", total.loading ? "..." : formatGp(total.value));
+    if (!timeOnly) {
+      const total = getTotal(today);
+      setText(doc, "session-today-total-value", total.loading ? "..." : formatGp(total.value));
+    }
     setText(doc, "session-today-active-time", formatElapsed(today.activeMs));
-    updateRows(doc, today, "session-today-items");
+    updateRows(doc, today, "session-today-items", timeOnly);
   }
 }
 
@@ -497,15 +530,15 @@ function bindSessionEvents(root: HTMLElement | null): void {
   });
 }
 
+// Rebuild the grouped history menu only when its available dates may have changed.
 function updateChrome(doc: Document, summary: Summary): void {
   const today = dayKey(Date.now());
-  const dates = new Set([today, ...Object.keys(activity.days)]);
   const selector = doc.getElementById("session-day") as HTMLSelectElement;
-  const options = Array.from(dates).sort().reverse();
-  if (!options.includes(selectedDay)) followToday = true;
-  if (followToday) selectedDay = today;
-  if (selector.options.length !== options.length
-    || options.some((date, index) => selector.options[index]?.value !== date)) {
+  if (datesChanged) {
+    datesChanged = false;
+    const options = Array.from(new Set([today, ...Object.keys(activity.days)])).sort().reverse();
+    if (!options.includes(selectedDay)) followToday = true;
+    if (followToday) selectedDay = today;
     selector.replaceChildren();
     let month = "";
     let group: HTMLOptGroupElement;
@@ -524,7 +557,7 @@ function updateChrome(doc: Document, summary: Summary): void {
       group!.append(new Option(label, date));
     }
   }
-  selector.value = selectedDay;
+  if (selector.value !== selectedDay) selector.value = selectedDay;
   (doc.getElementById("session-day-row") as HTMLElement).hidden = view !== "daily";
   (doc.getElementById("session-today-section") as HTMLElement).hidden = view !== "run";
   doc.querySelectorAll<HTMLButtonElement>(".session-view").forEach((button) => {
@@ -582,19 +615,28 @@ function updateTotals(doc: Document, summary: Summary): void {
 }
 
 // Sort by the same item rates shown in the session and daily tables.
-function updateRows(doc: Document, summary: Summary, id = "session-items"): void {
+function updateRows(doc: Document, summary: Summary, id: string, timeOnly: boolean): void {
   const table = doc.getElementById(`${id}-table`) as HTMLTableElement;
   const body = doc.getElementById(`${id}-body`) as HTMLTableSectionElement;
   const name: SortTable = id === "session-today-items"
     ? "today" : view === "daily" ? "daily" : "run";
   const sort = sorts[name];
+  // Only rate-based sorts can move rows between gains or price updates.
+  if (timeOnly && sort?.field !== "perHour" && sort?.field !== "gpHour") {
+    for (const row of body.rows) {
+      const item = summary.items[row.dataset.item!];
+      const { perHour, gpHour } = getItemMetrics(item, summary);
+      updateRateCells(row, perHour, gpHour);
+    }
+    return;
+  }
   table.querySelectorAll<HTMLTableCellElement>("th").forEach((header) => {
     const field = header.querySelector<HTMLButtonElement>(".session-sort-button")?.dataset.field;
     header.setAttribute("aria-sort", sort && sort.field === field
       ? sort.direction === "asc" ? "ascending" : "descending" : "none");
   });
 
-  const items = Object.values(summary.items).map((item) => getItemMetrics(item, summary));
+  const items = Object.entries(summary.items).map(([id, item]) => ({ id, ...getItemMetrics(item, summary) }));
   if (sort) {
     const metric = (entry: typeof items[number]) => {
       if (sort.field === "count") return entry.item.count;
@@ -603,7 +645,7 @@ function updateRows(doc: Document, summary: Summary, id = "session-items"): void
       return entry.gpHour;
     };
     items.sort((a, b) => {
-      const byName = a.item.displayName.localeCompare(b.item.displayName, undefined, { sensitivity: "base" });
+      const byName = itemNames.compare(a.item.displayName, b.item.displayName);
       if (sort.field === "item") return (sort.direction === "asc" ? 1 : -1) * byName;
       const first = metric(a);
       const second = metric(b);
@@ -614,29 +656,38 @@ function updateRows(doc: Document, summary: Summary, id = "session-items"): void
   } else {
     items.sort((a, b) => b.item.lastUpdated - a.item.lastUpdated);
   }
-  const rows = items.map(({ item, price, value, perHour, gpHour }) => {
-    const row = doc.createElement("tr");
-    const cells = [
-      titleCase(item.displayName),
-      item.count.toLocaleString(),
-      perHour !== null ? formatPerHour(perHour) : "—",
-      formatPriceValue(price, value),
-      formatGpPerHour(gpHour),
-    ];
-    cells.forEach((text, index) => {
-      const cell = doc.createElement("td");
-      cell.textContent = text;
-      if (index === 0) cell.title = text;
-      else cell.className = "number";
-      row.append(cell);
-    });
-    return row;
+  // Reuse row positions across updates and sorts so unchanged cells stay intact.
+  while (body.rows.length > items.length) body.deleteRow(-1);
+  items.forEach(({ id, item, price, value, perHour, gpHour }, position) => {
+    const row = body.rows[position] ?? body.insertRow();
+    if (!row.cells.length) {
+      row.insertCell();
+      for (let i = 1; i < 5; i++) row.insertCell().className = "number";
+    }
+    if (row.dataset.item !== id) row.dataset.item = id;
+    const name = titleCase(item.displayName);
+    if (row.cells[0].title !== name) row.cells[0].title = name;
+    updateCell(row.cells[0], name);
+    updateCell(row.cells[1], item.count.toLocaleString());
+    updateCell(row.cells[3], formatPriceValue(price, value));
+    updateRateCells(row, perHour, gpHour);
   });
-  body.replaceChildren(...rows);
   table.hidden = items.length === 0;
   (doc.getElementById(`${id}-empty`) as HTMLElement).hidden = items.length > 0;
 }
 
+// Avoid replacing text nodes when a formatted value has not changed.
+function updateCell(cell: HTMLTableCellElement, text: string): void {
+  if (cell.textContent !== text) cell.textContent = text;
+}
+
+// Update the two columns affected by ticking item timers.
+function updateRateCells(row: HTMLTableRowElement, perHour: number | null, gpHour: number | null): void {
+  updateCell(row.cells[2], perHour !== null ? formatPerHour(perHour) : "—");
+  updateCell(row.cells[4], formatGpPerHour(gpHour));
+}
+
+// Build an empty table with the shared session column layout.
 function renderItemTable(id: string, empty: string): string {
   return `
     <div id="${id}-empty" class="session-empty">${empty}</div>
@@ -705,22 +756,20 @@ async function ensurePriceForItem(item: string): Promise<void> {
   return request;
 }
 
+// Merge on writes so a pending request retains prices saved by another window.
 async function fetchAndSavePrice(item: string, priceId: string): Promise<void> {
   try {
-    const price = await fetchItemPrice(item);
-    const cache = loadPriceCache();
-    cache[priceId] = { price, checkedAt: Date.now() };
-    savePriceCache(cache);
-  } catch {
-    const cache = loadPriceCache();
-    cache[priceId] = { price: null, checkedAt: Date.now() };
-    savePriceCache(cache);
+    const price = await fetchItemPrice(item).catch(() => null);
+    priceCache = loadPriceCache();
+    priceCache[priceId] = { price, checkedAt: Date.now() };
+    localStorage.setItem(priceCacheId, JSON.stringify(priceCache));
   } finally {
     pendingPrices.delete(priceId);
     refreshSession();
   }
 }
 
+// Reuse the session cache and any pending request for the tracker editor.
 export async function getPrice(item: string): Promise<number | null> {
   const cached = getCachedPrice(item);
   if (cached !== undefined) return cached;
@@ -743,11 +792,13 @@ async function fetchItemPrice(item: string): Promise<number | null> {
 // Returns undefined for missing or expired entries and null when a lookup produced no price.
 export function getCachedPrice(item: string): number | null | undefined {
   if (isCoinsItem(item)) return 1;
-  const entry = loadPriceCache()[getPriceId(item)];
+  const entry = priceCache[getPriceId(item)];
   if (!entry || Date.now() - entry.checkedAt >= priceCacheDurationMs) return undefined;
+  nextPriceExpiry = Math.min(nextPriceExpiry, entry.checkedAt + priceCacheDurationMs);
   return entry.price;
 }
 
+// Read persisted prices at startup, on external changes and before merging writes.
 function loadPriceCache(): Record<string, CacheItem> {
   const raw = localStorage.getItem(priceCacheId);
   if (!raw) return {};
@@ -756,10 +807,6 @@ function loadPriceCache(): Record<string, CacheItem> {
   } catch {
     return {};
   }
-}
-
-function savePriceCache(cache: Record<string, CacheItem>): void {
-  localStorage.setItem(priceCacheId, JSON.stringify(cache));
 }
 
 function cleanItemNameForPrice(item: string): string {
@@ -904,8 +951,8 @@ function isItem(value: unknown): value is Item {
     && (item.source === undefined || typeof item.source === "string");
 }
 
+// Persist the current run and retained daily history together.
 function saveActivity(): void {
-  trimDays();
   try {
     localStorage.setItem(sessionId, JSON.stringify(activity));
     saveWarningShown = false;
