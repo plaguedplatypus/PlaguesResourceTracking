@@ -10,7 +10,9 @@ import { getOptions as getHunterOptions, groups as hunterGroups, } from "./track
 import { getUpdateId, parseSkillMessage } from "./tracking/SkillTracker";
 import { isIgnoredMessage } from "./tracking/trackerMessages";
 import { getChatTime, hasSeenMessage, markSeenMessage, rememberGain } from "./tracking/processedMessages";
-import { type SessionGain, clearSession, exportSessionCsv, formatElapsed, formatGp, formatPerHour, getActivityExport, getCurrentItemRate, getHistoryDays, getLastCompletedGain, hasSession, hasSessionData, importActivity, recordSession, setHistoryDays, } from "./ui/session";
+import { type SessionGain, clearSession, getActivityExport, getCurrentItemRate, getHistoryDays, getLastCompletedGain, hasSession, hasSessionData, importActivity, recordSession, setHistoryDays, } from "./session/sessionTracker";
+import { exportSessionCsv } from "./session/csvExport";
+import { formatElapsed, formatGp, formatPerHour } from "./session/formatting";
 import { trackerVersion } from "./updates/updateNotes";
 import { showPatchNotes, } from "./updates/patchNotes";
 import ChatReader, { ChatPosition } from "./chat/ChatReader";

@@ -1,8 +1,5 @@
-import {
-  mountSession,
-  getSessionStatus,
-  type SessionStatus,
-} from "./session";
+import { mountSession } from "./session";
+import { getSessionStatus, type SessionStatus } from "../session/sessionTracker";
 import type { ChatboxType } from "../chat/chatTypes";
 import type { CountPosition, HistoryDays, ItemDisplay, TrackableSkill } from "../trackerData";
 import "./settings.css";
