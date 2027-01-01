@@ -7,8 +7,8 @@ import { getOptions as getDivinationOptions, } from "./tracking/divination";
 import { getOptions as getHunterOptions, groups as hunterGroups, } from "./tracking/hunter";
 import { getUpdateId, parseSkillMessage } from "./tracking/SkillTracker";
 import { isIgnoredMessage } from "./tracking/trackerMessages";
-import { hasSeenMessage, markSeenMessage } from "./tracking/processedMessages";
-import { type SessionGain, clearSession, exportSessionCsv, formatElapsed, formatGp, formatPerHour, getActivityExport, getCachedPrice, getCurrentItemRate, getHistoryDays, getPrice, hasSession, hasSessionData, importActivity, recordSession, setHistoryDays, } from "./ui/session";
+import { getChatTime, hasSeenMessage, markSeenMessage, rememberGain } from "./tracking/processedMessages";
+import { type SessionGain, clearSession, exportSessionCsv, formatElapsed, formatGp, formatPerHour, getActivityExport, getCachedPrice, getCurrentItemRate, getHistoryDays, getLastCompletedGain, getPrice, hasSession, hasSessionData, importActivity, recordSession, setHistoryDays, } from "./ui/session";
 import { trackerVersion } from "./updates/updateNotes";
 import { showPatchNotes, } from "./updates/patchNotes";
 import ChatReader, { ChatPosition } from "./chat/ChatReader";
@@ -118,7 +118,7 @@ let goalDraft: GoalDraft | null = null;
 let countEditItem: string | null = null;
 let countDraft: CountDraft | null = null;
 let tabsCollapsed = false;
-let reader = new ChatReader();
+const reader = new ChatReader();
 let pendingChatOutline: ChatPosition["mainbox"] | null = null;
 let chatFontState: "waiting" | "ready" = "waiting";
 let activeChatFontName: string | null = null;
@@ -265,36 +265,36 @@ if (window.alt1) {
   );
 }
 
+// Changing boxes restarts OCR while preserving the session and processed gains.
 function selectChat(value: string) {
   if (!reader.pos || !reader.pos.boxes[Number(value)]) return;
 
-  reader.pos.mainbox = reader.pos.boxes[Number(value)];
+  if (reader.selectBox(Number(value))) {
+    chatFontState = "waiting";
+    activeChatFontName = null;
+    showMessage(getChatFontWaitMessage());
+  }
   showSelectedChat(reader.pos);
 
   saveSetting("chat", value);
   settingsWindow.refresh();
 }
 
+// Fall back to the first box if the saved selection is unavailable.
 function resolveSavedChat(pos: ChatPosition, savedChat: string | undefined) {
   const savedIndex = Number(savedChat || "0");
-  const index = pos.boxes[savedIndex] ? savedIndex : 0;
-
-  return {
-    box: pos.boxes[index],
-    index,
-  };
+  return pos.boxes[savedIndex] ? savedIndex : 0;
 }
 
+// Restore the saved chat selection after discovery.
 function selectSavedChat() {
   const pos = reader.pos;
   if (!pos) return;
 
   const data = getSaveData();
-  const selected = resolveSavedChat(pos, data.chat);
-
-  pos.mainbox = selected.box;
-
-  data.chat = String(selected.index);
+  const index = resolveSavedChat(pos, data.chat);
+  reader.selectBox(index);
+  data.chat = String(index);
   saveData(data);
   settingsWindow.refresh();
 }
@@ -335,14 +335,20 @@ function createPollTransaction() {
   const gains: SessionGain[] = [];
   let affectsView = false;
   const highlightedItems = new Set<string>();
-  const priceRequests = new Map<string, string>();
 
   return {
-    increment(updates: ItemUpdate[], highlightItem?: string) {
+    increment(updates: ItemUpdate[], highlightItem?: string, chatLine?: string) {
       if (updates.length === 0) return;
 
       data ??= getSaveData();
-      const timestamp = Date.now();
+      const capturedAt = Date.now();
+      const chatTime = chatLine ? getChatTime(chatLine, capturedAt) : null;
+      if (chatLine && chatTime !== null) {
+        // Older saves have the last session gain but no individual message identities.
+        data.chatHistory ??= { through: getLastCompletedGain(), recent: [] };
+        if (!rememberGain(data.chatHistory, chatLine, chatTime)) return;
+      }
+      const timestamp = chatTime ?? capturedAt;
       for (const update of updates) {
         const id = getUpdateId(update);
         const previous = data.items[id];
@@ -350,7 +356,6 @@ function createPollTransaction() {
         applyItemUpdate(data, id, update, timestamp);
         const item = data.items[id];
         if (isItemInActiveTab(item)) affectsView = true;
-        if (item.count > 0 && item.price === undefined) priceRequests.set(id, update.item);
       }
       gains.push({ updates, timestamp });
       buildHighlightedItems(updates, highlightItem).forEach((item) =>
@@ -361,12 +366,12 @@ function createPollTransaction() {
       if (!data || !gains.length) return;
       recordSessionSafely(gains);
       saveData(data);
-      for (const [id, name] of priceRequests) void saveItemPrice(id, name);
       if (affectsView) render(highlightedItems, data);
     },
   };
 }
 
+// Process readable lines once, retaining the time of each original chat gain.
 function readChatbox() {
   const messages = reader.read();
   const pos = reader.pos;
@@ -411,7 +416,7 @@ function getChatFontWaitMessage(): string {
 // Match the cleaned chat line against tracked drops.
 function processChatLine(
   chatLine: string,
-  increment: (updates: ItemUpdate[], highlightItem?: string) => void,
+  increment: (updates: ItemUpdate[], highlightItem: string, chatLine: string) => void,
 ): boolean {
   const cleanLine = chatLine.replace(timestampRegex, "").trim();
   if (isIgnoredMessage(cleanLine)) return false;
@@ -423,6 +428,7 @@ function processChatLine(
   increment(
     result.updates,
     result.updates[result.updates.length - 1].item,
+    chatLine,
   );
   return true;
 }
@@ -499,7 +505,7 @@ function applyItemUpdate(
   const trackedItem = data.items[id];
   trackedItem.count += update.amount;
   trackedItem.skill = update.skill;
-  trackedItem.lastUpdated = timestamp;
+  trackedItem.lastUpdated = Math.max(trackedItem.lastUpdated ?? 0, timestamp);
   if (update.storageId) {
     trackedItem.displayName = update.item;
   }
@@ -510,28 +516,6 @@ function applyItemUpdate(
 
   if (update.source) {
     trackedItem.source = update.source;
-  }
-}
-
-// Save the resolved price and update only the open editor, preserving draft inputs.
-async function saveItemPrice(item: string, itemName: string) {
-  try {
-    const price = await getPrice(itemName);
-    const data = getSaveData();
-    const trackedItem = data.items[item];
-
-    if (!trackedItem || trackedItem.count <= 0 || trackedItem.price !== undefined) {
-      return;
-    }
-
-    trackedItem.price = price;
-    saveData(data);
-    if (openSettingsItem === item) {
-      const row = tracker.querySelector<HTMLElement>(".item-row.settings-open");
-      if (row?.dataset.item === item) showItemPrice(row, trackedItem, price);
-    }
-  } catch (error) {
-    console.warn("Item price lookup failed", error);
   }
 }
 
@@ -891,8 +875,26 @@ function showItemRate(row: HTMLElement, item: string, itemData: TrackedItem) {
   const rateLabel = row.querySelector<HTMLElement>(".item-rate")!;
   const etaLabel = row.querySelector<HTMLElement>(".goal-eta");
   const remaining = (itemData.goal ?? 0) - itemData.count;
+  const priceName = itemData.displayName || item;
+  let loadingPrice = false;
+  let shownPrice = getCachedPrice(priceName);
+  showItemPrice(row, itemData, shownPrice);
 
   function refresh() {
+    const price = getCachedPrice(priceName);
+    if (price !== shownPrice) {
+      shownPrice = price;
+      showItemPrice(row, itemData, price);
+    }
+    if (price === undefined && !loadingPrice) {
+      loadingPrice = true;
+      void getPrice(priceName).then(value => {
+        loadingPrice = false;
+        if (!row.isConnected) return;
+        shownPrice = value;
+        showItemPrice(row, itemData, value);
+      });
+    }
     const rate = getCurrentItemRate(item);
     const rateText = rate === null ? "—" : formatPerHour(rate);
     if (rateLabel.textContent !== rateText) rateLabel.textContent = rateText;
@@ -1069,10 +1071,6 @@ function renderItemRow(
 
   tracker.appendChild(row);
   if (settingsOpen) {
-    const price = itemData.price === undefined
-      ? getCachedPrice(itemData.displayName || item)
-      : itemData.price;
-    showItemPrice(row, itemData, price);
     showItemRate(row, item, itemData);
   }
 }
@@ -1835,10 +1833,6 @@ function saveCount(item: string) {
   countDraft = null;
   saveData(data);
   render();
-
-  if (count > 0 && trackedItem.price === undefined) {
-    void saveItemPrice(item, trackedItem.displayName || item);
-  }
 }
 
 function deleteItem(item: string) {
@@ -1860,10 +1854,11 @@ function deleteItem(item: string) {
   render();
 }
 
+// Rediscover the current layout without clearing processed chat history.
 function refreshChatboxes() {
   if (!window.alt1) return;
 
-  reader = new ChatReader();
+  pendingChatOutline = null;
   chatFontState = "waiting";
   activeChatFontName = null;
 
@@ -1874,7 +1869,6 @@ function refreshChatboxes() {
     return;
   }
 
-  reader.pos = found;
   settingsWindow.refresh();
   selectSavedChat();
 

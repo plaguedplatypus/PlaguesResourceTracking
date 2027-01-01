@@ -6,6 +6,17 @@ type ReleaseNote = {
 
 const releaseHistory: ReleaseNote[] = [
 	{
+		version: "v1.19",
+		title: "Chat recovery and consistent prices",
+		items: [
+			"Reopening the tracker recovers recent gains still visible in chat and skips previously counted messages.",
+			"Recovered gains use their original chat times for gathering rates and goal estimates. Keep chat timestamps enabled.",
+			"The item editor, Session, Daily History and CSV exports use the same GE prices, refreshed after 24 hours.",
+			"Switching chatboxes redetects the font and clears unfinished lines from the previous box.",
+			"Fixed chat capture near the left edge of the game window.",
+		],
+	},
+	{
 		version: "v1.18",
 		title: "Tracker and session performance",
 		items: [

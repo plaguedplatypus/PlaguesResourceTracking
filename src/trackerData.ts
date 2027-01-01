@@ -1,3 +1,6 @@
+// Normalize and persist tracker settings, item counts and recent gain identities.
+import { readChatHistory, type ChatHistory } from "./tracking/processedMessages";
+
 export type SkillType =
   | "all"
   | "mining"
@@ -20,7 +23,6 @@ export type TrackedItem = {
   source?: string;
   colorClass?: string;
   lastUpdated?: number;
-  price?: number | null;
 };
 
 export type ItemUpdate = {
@@ -43,6 +45,7 @@ export type HistoryDays = 30 | 90 | "forever";
 
 export type SaveData = {
   chat?: string;
+  chatHistory?: ChatHistory;
   activeTab?: InternalSkillType;
   fishingUsePorters?: boolean;
   shortInventionNames?: boolean;
@@ -109,6 +112,7 @@ export function normalizeProgressColor(value: unknown): string {
     : progressColorDefault;
 }
 
+// Keep older item records readable while using the shared GE cache for prices.
 export function normalizeSaveData(value: unknown): SaveData {
   if (value === undefined) {
     return {
@@ -126,6 +130,7 @@ export function normalizeSaveData(value: unknown): SaveData {
 
   return {
     chat: data.chat,
+    chatHistory: readChatHistory(data.chatHistory),
     activeTab: data.activeTab || "all",
     fishingUsePorters: data.fishingUsePorters ?? true,
     shortInventionNames: data.shortInventionNames ?? false,

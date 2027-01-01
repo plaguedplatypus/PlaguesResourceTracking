@@ -18,6 +18,9 @@ Tracked resources are categorized into skill tabs when the chat message or item 
 - Seren Spirits
 
 ### Session Tracking
+- Reopening the tracker recovers recent gains still visible in chat. Keep timestamps enabled and aligned with your local clock. Only readable times from the last 12 hours qualify for recovery.
+- On the first upgrade from an older version, recovery starts after the last saved session gain.
+- The item editor, Session, Daily History and CSV exports share GE prices that refresh on demand after 24 hours.
 - Per/hr and GP/hr use each item's gathering time, just like the item editor.
 - Total GP/hr uses the full session's active time, even when item timers overlap.
 - Track total value of gathered materials that have a GE value.

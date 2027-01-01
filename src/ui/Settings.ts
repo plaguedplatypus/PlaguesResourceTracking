@@ -36,7 +36,7 @@ type Actions = {
   selectChat(value: string): void;
   findChat(): void;
   clearSession(): void;
-  exportSessionCsv(): void;
+  exportSessionCsv(): Promise<void>;
   togglePorters(): void;
   toggleShortNames(): void;
   setCountPosition(position: CountPosition): void;
@@ -75,6 +75,7 @@ export function createSettingsWindow(
   let initializedWindow: Window | null = null;
   let activePage: SettingsPage = "general";
   let lastStatus = getSessionStatus();
+  let exportingSession = false;
 
   function show(page: SettingsPage = "general"): void {
     activePage = page;
@@ -221,7 +222,8 @@ export function createSettingsWindow(
       ".export-session-csv",
     ) as HTMLButtonElement | null;
     if (exportSession) {
-      exportSession.disabled = !state.canExportSession;
+      exportSession.disabled = exportingSession || !state.canExportSession;
+      exportSession.textContent = exportingSession ? "Loading prices..." : "Export Session CSV";
       exportSession.title = state.canExportSession
         ? "Export daily item totals as CSV"
         : state.hasSession
@@ -267,8 +269,16 @@ export function createSettingsWindow(
         });
       });
     doc.querySelector(".find-chat")?.addEventListener("click", actions.findChat);
-    doc.querySelector(".export-session-csv")?.addEventListener("click", () => {
-      if (actions.getState().canExportSession) actions.exportSessionCsv();
+    doc.querySelector(".export-session-csv")?.addEventListener("click", async () => {
+      if (exportingSession || !actions.getState().canExportSession) return;
+      exportingSession = true;
+      refresh();
+      try {
+        await actions.exportSessionCsv();
+      } finally {
+        exportingSession = false;
+        refresh();
+      }
     });
     doc.querySelector(".clear-session")?.addEventListener("click", () => {
       if (!actions.getState().hasSession) return;

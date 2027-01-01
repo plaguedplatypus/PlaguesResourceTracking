@@ -179,21 +179,49 @@ export function importActivity(value: unknown, days: HistoryDays): void {
   refreshSession();
 }
 
-// Apply each message at its capture time, then persist and render the whole poll once.
+// Provide a conservative upgrade boundary for saves predating message identities.
+export function getLastCompletedGain(): number {
+  return activity.lastRun?.lastGainAt ?? 0;
+}
+
+// Replay recovered messages in time order, then persist and render the whole poll once.
 export function recordSession(gains: SessionGain[]): void {
   if (!gains.length) return;
   const names = new Set<string>();
+  gains.sort((a, b) => a.timestamp - b.timestamp);
   for (const { updates, timestamp } of gains) {
+    for (const update of updates) names.add(update.item);
     settle(timestamp);
+    // An older line from another box must not reopen or extend a finished session.
+    if (timestamp < (activity.lastRun?.endedAt ?? 0) ||
+        (activity.run && dayKey(timestamp) < dayKey(activity.run.startedAt))) {
+      const date = dayKey(timestamp);
+      const day = activity.days[date] ??= { activeMs: 0, items: {} };
+      addLateGains(day.items, updates, timestamp);
+      datesChanged = true;
+      continue;
+    }
     const run = activity.run ??= {
       startedAt: timestamp, lastGainAt: timestamp, seenAt: timestamp, activeMs: 0, items: {},
     };
-    recordRunGains(run, updates, timestamp);
-    for (const update of updates) names.add(update.item);
+    if (timestamp < run.lastGainAt) addLateGains(run.items, updates, timestamp);
+    else recordRunGains(run, updates, timestamp);
   }
+  // A recovered batch can end before midnight or the idle cutoff.
+  const now = Date.now();
+  settle(now);
+  if (activity.run) activity.run.seenAt = now;
   for (const name of names) void ensurePriceForItem(name);
   saveActivity();
   refreshSession();
+}
+
+// Count delayed messages without rewinding a clock or inventing time for a closed interval.
+function addLateGains(items: Record<string, Item>, updates: ItemUpdate[], timestamp: number): void {
+  for (const update of updates) {
+    const id = addItem(items, update, timestamp);
+    items[id].activeMs ??= 0;
+  }
 }
 
 // A reward can arrive between catches, so each interval has its own idle deadline.
@@ -240,7 +268,7 @@ export function mountSession(host: HTMLElement): void {
 }
 
 // Export the same daily item rates as the table, retaining the day's active_seconds column.
-export function exportSessionCsv(): void {
+export async function exportSessionCsv(): Promise<void> {
   if (settle(Date.now())) saveActivity();
   if (!hasSessionData()) return;
 
@@ -254,9 +282,11 @@ export function exportSessionCsv(): void {
   const dates = new Set(Object.keys(activity.days));
   if (activity.run) dates.add(today);
 
-  for (const date of Array.from(dates).sort().reverse()) {
-    const summary = getDay(date);
+  // Snapshot all days before awaiting any missing prices so new gains cannot change this export.
+  const summaries = Array.from(dates).sort().reverse().map(date => ({ date, summary: getDay(date) }));
+  for (const { date, summary } of summaries) {
     for (const item of Object.values(summary.items)) {
+      if (getCachedPrice(item.displayName) === undefined) await ensurePriceForItem(item.displayName);
       const { price, value, perHour, gpHour } = getItemMetrics(item, summary);
       rows.push([
         date,
@@ -292,7 +322,7 @@ function addItem(items: Record<string, Item>, update: ItemUpdate, now: number): 
     displayName: update.item,
   };
   item.count += update.amount;
-  item.lastUpdated = now;
+  item.lastUpdated = Math.max(item.lastUpdated, now);
   item.displayName = update.item;
   if (update.skill) item.skill = update.skill;
   if (update.source) item.source = update.source;
@@ -350,7 +380,8 @@ function settle(now: number): boolean {
       return true;
     }
   }
-  const today = dayKey(now);
+  // Replaying yesterday's messages must never trim today's saved history.
+  const today = dayKey(Date.now());
   return today !== retainedDay && trimDays(today);
 }
 
@@ -740,12 +771,14 @@ function renderShellHtml(): string {
   `;
 }
 
+// Resolve missing or expired prices for the visible session or history day.
 async function ensurePrices(): Promise<void> {
   const summary = view === "run" ? getDay(dayKey(Date.now())) : getShown();
   const items = Object.values(summary.items);
   for (const item of items) await ensurePriceForItem(item.displayName);
 }
 
+// Share a single outstanding request between the editor and session tables.
 async function ensurePriceForItem(item: string): Promise<void> {
   if (isCoinsItem(item) || getCachedPrice(item) !== undefined) return;
   const priceId = getPriceId(item);
@@ -762,14 +795,18 @@ async function fetchAndSavePrice(item: string, priceId: string): Promise<void> {
     const price = await fetchItemPrice(item).catch(() => null);
     priceCache = loadPriceCache();
     priceCache[priceId] = { price, checkedAt: Date.now() };
-    localStorage.setItem(priceCacheId, JSON.stringify(priceCache));
+    try {
+      localStorage.setItem(priceCacheId, JSON.stringify(priceCache));
+    } catch (error) {
+      console.warn("Price cache save failed", error);
+    }
   } finally {
     pendingPrices.delete(priceId);
     refreshSession();
   }
 }
 
-// Reuse the session cache and any pending request for the tracker editor.
+// Resolve editor prices through the same cache and pending requests as the tables.
 export async function getPrice(item: string): Promise<number | null> {
   const cached = getCachedPrice(item);
   if (cached !== undefined) return cached;
@@ -777,6 +814,7 @@ export async function getPrice(item: string): Promise<number | null> {
   return getCachedPrice(item) ?? null;
 }
 
+// Look up the latest GE price by canonical item name.
 async function fetchItemPrice(item: string): Promise<number | null> {
   if (isCoinsItem(item)) return 1;
   const params = new URLSearchParams({ name: toWikiPriceName(item) });

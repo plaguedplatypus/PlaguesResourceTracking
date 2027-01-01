@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.19
+
+### Changes
+
+- Gathering rates and goal estimates use chat timestamps to preserve the spacing between recovered gains.
+- The item editor, Session, Daily History and CSV exports share GE prices that refresh on demand after 24 hours.
+
+### Additions
+
+- Reopening the tracker recovers uncounted gains still visible in chat with readable local timestamps from the past 12 hours.
+
+### Fixes
+
+- Previously counted chat gains are remembered across restarts to prevent duplicate counts.
+- Switching chatboxes redetects the font and clears partial messages and line positions from the previous box.
+- Fixed chat capture extending past the left edge of the game window during alignment.
+
 ## 1.18
 
 ### Changes

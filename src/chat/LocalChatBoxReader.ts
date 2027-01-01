@@ -210,7 +210,8 @@ export default class ChatBoxReader {
 	read(img?: ImgRef | null) {
 		if (!this.pos) { return null; }
 		var box = this.pos.mainbox;
-		var leftmargin = (box.leftfound ? 0 : 300);
+		// Limit the alignment search to pixels available before the box.
+		const leftmargin = box.leftfound ? 0 : Math.min(300, Math.max(0, box.rect.x - (img?.x ?? 0)));
 		let imgx = box.rect.x - leftmargin;
 		let imgy = box.rect.y;
 		const rightEdge = img ? img.x + img.width : alt1.rsWidth;
@@ -502,7 +503,7 @@ export default class ChatBoxReader {
 				if (pos.length == 0) { pos = img.findSubimage(imgs.gameoff, Math.max(0, group.rect.x - 300), group.rect.y - 22, 310, 16); }
 				if (pos.length != 0) {
 					group.leftfound = true;
-					var d = group.rect.x - pos[0].x + 2;
+					const d = group.rect.x - Math.max(img.x, pos[0].x - 2);
 					group.rect.x -= d;
 					group.rect.width += d;
 				}
@@ -524,9 +525,10 @@ export default class ChatBoxReader {
 		return res;
 	}
 
+	// Ignore invalid OCR times so they cannot suppress later lines.
 	static getMessageTime(str: string) {
 		let m = str.match(/^\[(\d{2}):(\d{2}):(\d{2})\]/);
-		if (!m) { return -1; }
+		if (!m || +m[1] > 23 || +m[2] > 59 || +m[3] > 59) { return -1; }
 		return (+m[1]) * 60 * 60 + (+m[2]) * 60 + (+m[3]);
 	}
 
