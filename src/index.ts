@@ -1,3 +1,5 @@
+import { getCachedPrice, getPrice } from "./pricing/gePrices";
+import { goalSeconds } from "./session/rates";
 import * as a1lib from "alt1/base";
 import { processInventionMaterials } from "./invention/InventionParser";
 import { getInventionOption, type InventionOption, } from "./invention/components";
@@ -8,7 +10,7 @@ import { getOptions as getHunterOptions, groups as hunterGroups, } from "./track
 import { getUpdateId, parseSkillMessage } from "./tracking/SkillTracker";
 import { isIgnoredMessage } from "./tracking/trackerMessages";
 import { getChatTime, hasSeenMessage, markSeenMessage, rememberGain } from "./tracking/processedMessages";
-import { type SessionGain, clearSession, exportSessionCsv, formatElapsed, formatGp, formatPerHour, getActivityExport, getCachedPrice, getCurrentItemRate, getHistoryDays, getLastCompletedGain, getPrice, hasSession, hasSessionData, importActivity, recordSession, setHistoryDays, } from "./ui/session";
+import { type SessionGain, clearSession, exportSessionCsv, formatElapsed, formatGp, formatPerHour, getActivityExport, getCurrentItemRate, getHistoryDays, getLastCompletedGain, hasSession, hasSessionData, importActivity, recordSession, setHistoryDays, } from "./ui/session";
 import { trackerVersion } from "./updates/updateNotes";
 import { showPatchNotes, } from "./updates/patchNotes";
 import ChatReader, { ChatPosition } from "./chat/ChatReader";
@@ -904,7 +906,7 @@ function showItemRate(row: HTMLElement, item: string, itemData: TrackedItem) {
     if (remaining <= 0) {
       eta = "Reached";
     } else if (rate !== null) {
-      const seconds = Math.ceil(remaining / rate * 3600);
+      const seconds = goalSeconds(remaining, rate);
       eta = formatElapsed(seconds * 1000);
     }
     if (etaLabel.textContent !== eta) etaLabel.textContent = eta;

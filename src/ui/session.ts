@@ -1,4 +1,7 @@
-// Owns session timing, daily history, and the price cache used by session totals and exports.
+// Track session activity and render its current and historical summaries.
+import { getItemRate, getItemMetrics, getTotal } from "../session/rates";
+import type { ItemUpdate, Item, RunItem, Summary, Run, Activity } from "../session/history";
+import { ensurePriceForItem, getCachedPrice, onPriceChange, pricesDue, resetPriceExpiry } from "../pricing/gePrices";
 import { getUpdateId } from "../tracking/SkillTracker";
 import { getSaveData, historyDaysDefault, normalizeHistoryDays, saveSetting, type HistoryDays } from "../trackerData";
 import "./session.css";
@@ -8,56 +11,6 @@ export type SessionStatus = "idle" | "running" | "paused" | "ended";
 // One message can award multiple items at the same instant.
 export type SessionGain = { updates: ItemUpdate[]; timestamp: number };
 
-type ItemUpdate = {
-  item: string;
-  amount: number;
-  skill?: string;
-  source?: string;
-  storageId?: string;
-  passive?: boolean;
-};
-
-type Item = {
-  count: number;
-  // Older history only recorded the active time of the whole session.
-  activeMs?: number;
-  lastUpdated: number;
-  displayName: string;
-  skill?: string;
-  source?: string;
-};
-
-type RunItem = Item & {
-  interval?: { startedAt: number; passive: boolean };
-};
-
-type Summary = {
-  activeMs: number;
-  items: Record<string, Item>;
-};
-
-type Run = {
-  startedAt: number;
-  lastGainAt: number;
-  seenAt?: number;
-  activeMs: number;
-  items: Record<string, RunItem>;
-  endedAt?: number;
-};
-
-type Activity = {
-  version: 2;
-  days: Record<string, Summary>;
-  run?: Run;
-  lastRun?: Run;
-};
-
-type CacheItem = {
-  price: number | null;
-  checkedAt: number;
-};
-
-type LatestResponse = Record<string, { price?: number }>;
 type View = "run" | "daily";
 type SortField = "item" | "count" | "perHour" | "value" | "gpHour";
 type SortTable = "run" | "today" | "daily";
@@ -65,14 +18,11 @@ type Sort = { field: SortField; direction: "asc" | "desc" };
 
 const appName = "ResourceTracker";
 const sessionId = appName + "_Session";
-const priceCacheId = appName + "_PriceCache";
-const priceCacheDurationMs = 24 * 60 * 60 * 1000;
 // Count up to 30 seconds of active time after a gain.
 // End the run after 30 minutes without a gain or at local midnight.
 const activeGapMs = 30 * 1000;
 const runGapMs = 30 * 60 * 1000;
 const heartbeatMs = 5 * 1000;
-const msPerHour = 60 * 60 * 1000;
 let daysKept = getSaveData().historyDays ?? historyDaysDefault;
 
 let activity = loadActivity();
@@ -80,8 +30,6 @@ let sessionRoot: HTMLElement | null = null;
 let retainedDay = "";
 let datesChanged = true;
 let renderedActiveMs = -1;
-let nextPriceExpiry = Infinity;
-let priceCache = loadPriceCache();
 let view: View = "run";
 let selectedDay = dayKey(Date.now());
 let followToday = true;
@@ -89,15 +37,7 @@ const itemNames = new Intl.Collator(undefined, { sensitivity: "base" });
 const sorts: Partial<Record<SortTable, Sort>> = {};
 let saveWarningShown = false;
 
-const pendingPrices = new Map<string, Promise<void>>();
-
-// Other tracker windows can replace or clear the shared price cache.
-window.addEventListener("storage", (event) => {
-  if (event.key !== priceCacheId && event.key !== null) return;
-  priceCache = loadPriceCache();
-  refreshSession();
-});
-
+onPriceChange(refreshSession);
 if (activity.run) {
   const lastSeen = activity.run.seenAt ?? activity.run.lastGainAt;
   finishRun(Math.min(Date.now(), lastSeen + heartbeatMs));
@@ -464,25 +404,11 @@ function getSessionRun(): Run | undefined {
   return run && dayKey(run.startedAt) === dayKey(Date.now()) ? run : undefined;
 }
 
-// Use unrounded rates for the editor's ETA, sorting and value calculations.
-function getItemRate(count: number, activeMs: number): number | null {
-  return activeMs > 0 ? count * msPerHour / activeMs : null;
-}
-
 // The editor always follows the live session, independent of the selected history date.
 export function getCurrentItemRate(itemId: string): number | null {
   const item = getSessionRun()?.items[itemId];
   if (!item?.count) return null;
   return getItemRate(item.count, getItemActiveMs(item, Date.now()));
-}
-
-// Legacy rows without item timing retain the day's active time as their denominator.
-function getItemMetrics(item: Item, summary: Summary) {
-  const price = getCachedPrice(item.displayName);
-  const value = typeof price === "number" ? price * item.count : null;
-  const perHour = getItemRate(item.count, item.activeMs ?? summary.activeMs);
-  const gpHour = typeof price === "number" && perHour !== null ? price * perHour : null;
-  return { item, price, value, perHour, gpHour };
 }
 
 // Render the selected summary and the current day's totals when the session tab is open.
@@ -500,12 +426,12 @@ function refreshSession(reason: "tick" | "change" = "change"): void {
   const now = Date.now();
   const live = view === "run" || followToday;
   const activeMs = live && activity.run ? getActiveMs(activity.run, now) : 0;
-  const pricesExpired = now >= nextPriceExpiry;
+  const pricesExpired = pricesDue(now);
   const timeOnly = reason === "tick" && !datesChanged && !pricesExpired;
   if (timeOnly && activeMs === renderedActiveMs) return;
   if (pricesExpired) void ensurePrices();
   renderedActiveMs = activeMs;
-  nextPriceExpiry = Infinity;
+  resetPriceExpiry();
   const doc = root.ownerDocument;
   const summary = getShown();
   if (timeOnly) {
@@ -626,23 +552,11 @@ function formatDate(date: string): string {
   });
 }
 
-function getTotal(summary: Summary) {
-  let value = 0;
-  let loading = false;
-  for (const item of Object.values(summary.items)) {
-    const price = getCachedPrice(item.displayName);
-    if (price === undefined) loading = true;
-    if (typeof price === "number") value += item.count * price;
-  }
-  return { value, loading };
-}
-
 // Item timers overlap, so total GP/hr uses the full summary's active time.
 function updateTotals(doc: Document, summary: Summary): void {
-  const hours = summary.activeMs / msPerHour;
   const total = getTotal(summary);
   setText(doc, "session-total-value", total.loading ? "..." : formatGp(total.value));
-  setText(doc, "session-total-gp-hour", total.loading ? "..." : hours > 0 ? formatGp(total.value / hours) : "—");
+  setText(doc, "session-total-gp-hour", total.loading ? "..." : total.gpHour !== null ? formatGp(total.gpHour) : "—");
 }
 
 // Sort by the same item rates shown in the session and daily tables.
@@ -776,93 +690,6 @@ async function ensurePrices(): Promise<void> {
   const summary = view === "run" ? getDay(dayKey(Date.now())) : getShown();
   const items = Object.values(summary.items);
   for (const item of items) await ensurePriceForItem(item.displayName);
-}
-
-// Share a single outstanding request between the editor and session tables.
-async function ensurePriceForItem(item: string): Promise<void> {
-  if (isCoinsItem(item) || getCachedPrice(item) !== undefined) return;
-  const priceId = getPriceId(item);
-  const pending = pendingPrices.get(priceId);
-  if (pending) return pending;
-  const request = fetchAndSavePrice(item, priceId);
-  pendingPrices.set(priceId, request);
-  return request;
-}
-
-// Merge on writes so a pending request retains prices saved by another window.
-async function fetchAndSavePrice(item: string, priceId: string): Promise<void> {
-  try {
-    const price = await fetchItemPrice(item).catch(() => null);
-    priceCache = loadPriceCache();
-    priceCache[priceId] = { price, checkedAt: Date.now() };
-    try {
-      localStorage.setItem(priceCacheId, JSON.stringify(priceCache));
-    } catch (error) {
-      console.warn("Price cache save failed", error);
-    }
-  } finally {
-    pendingPrices.delete(priceId);
-    refreshSession();
-  }
-}
-
-// Resolve editor prices through the same cache and pending requests as the tables.
-export async function getPrice(item: string): Promise<number | null> {
-  const cached = getCachedPrice(item);
-  if (cached !== undefined) return cached;
-  await ensurePriceForItem(item);
-  return getCachedPrice(item) ?? null;
-}
-
-// Look up the latest GE price by canonical item name.
-async function fetchItemPrice(item: string): Promise<number | null> {
-  if (isCoinsItem(item)) return 1;
-  const params = new URLSearchParams({ name: toWikiPriceName(item) });
-  const response = await fetch(
-    "https://api.weirdgloop.org/exchange/history/rs/latest?" + params.toString(),
-  );
-  if (!response.ok) return null;
-  const json = await response.json() as LatestResponse;
-  const first = Object.values(json)[0];
-  return typeof first?.price === "number" ? first.price : null;
-}
-
-// Returns undefined for missing or expired entries and null when a lookup produced no price.
-export function getCachedPrice(item: string): number | null | undefined {
-  if (isCoinsItem(item)) return 1;
-  const entry = priceCache[getPriceId(item)];
-  if (!entry || Date.now() - entry.checkedAt >= priceCacheDurationMs) return undefined;
-  nextPriceExpiry = Math.min(nextPriceExpiry, entry.checkedAt + priceCacheDurationMs);
-  return entry.price;
-}
-
-// Read persisted prices at startup, on external changes and before merging writes.
-function loadPriceCache(): Record<string, CacheItem> {
-  const raw = localStorage.getItem(priceCacheId);
-  if (!raw) return {};
-  try {
-    return JSON.parse(raw) as Record<string, CacheItem>;
-  } catch {
-    return {};
-  }
-}
-
-function cleanItemNameForPrice(item: string): string {
-  return item.replace(/^﴾♦﴿\s*/, "").toLowerCase().replace(/\s+/g, " ").trim();
-}
-
-function getPriceId(item: string): string {
-  return cleanItemNameForPrice(item);
-}
-
-function toWikiPriceName(item: string): string {
-  const cleaned = cleanItemNameForPrice(item);
-  return cleaned ? (cleaned.charAt(0).toUpperCase() + cleaned.slice(1)).replace(/\s+/g, "_") : "";
-}
-
-function isCoinsItem(item: string): boolean {
-  const cleaned = cleanItemNameForPrice(item);
-  return cleaned === "coin" || cleaned === "coins";
 }
 
 function loadActivity(): Activity {
