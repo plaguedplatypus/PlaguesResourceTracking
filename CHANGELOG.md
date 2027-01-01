@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## 1.17
+
+### Additions
+
+- The item editor now shows the hourly gathering rate for each item based on active time in the current session.
+- Items with a saved goal show the estimated time remaining at your current rate or “Reached” once you meet the goal.
 
 ### Fixes
 

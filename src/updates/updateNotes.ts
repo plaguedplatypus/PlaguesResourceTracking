@@ -6,6 +6,16 @@ type ReleaseNote = {
 
 const releaseHistory: ReleaseNote[] = [
 	{
+		version: "v1.17",
+		title: "Item rates and goal estimates",
+		items: [
+			"Open an item to see its hourly rate for the current session.",
+			"Set a goal to see the estimated time remaining at that rate.",
+			"Fixed chat detection and missed resource messages at 10pt, 12pt, 14pt and 16pt on 1440p displays.",
+			"Fixed skipped messages at the top of the chatbox and misread fishing urn notices at 16pt.",
+		],
+	},
+	{
 		version: "v1.16",
 		title: "Session Tracking - 9/30/26",
 		items: [

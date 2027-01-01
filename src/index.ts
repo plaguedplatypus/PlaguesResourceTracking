@@ -8,7 +8,7 @@ import { getOptions as getHunterOptions, groups as hunterGroups, } from "./track
 import { getUpdateId, parseSkillMessage } from "./tracking/SkillTracker";
 import { isIgnoredMessage } from "./tracking/trackerMessages";
 import { hasSeenMessage, markSeenMessage } from "./tracking/processedMessages";
-import { clearSession, exportSessionCsv, formatGp, getActivityExport, getCachedPrice, getHistoryDays, getPrice, getSessionStatus, hasSession, hasSessionData, importActivity, recordSession, setHistoryDays, } from "./ui/session";
+import { clearSession, exportSessionCsv, formatElapsed, formatGp, formatPerHour, getActivityExport, getCachedPrice, getCurrentItemRate, getHistoryDays, getPrice, getSessionStatus, hasSession, hasSessionData, importActivity, recordSession, setHistoryDays, } from "./ui/session";
 import { trackerVersion } from "./updates/updateNotes";
 import { showPatchNotes, } from "./updates/patchNotes";
 import ChatReader, { ChatPosition } from "./chat/ChatReader";
@@ -113,6 +113,7 @@ let visibleSkills: SkillSelection;
 let hideUnknownSection = true;
 let trackerSize = trackerSizeDefault;
 let openSettingsItem: string | null = null;
+let itemRateTimer: number | undefined;
 let goalDraft: GoalDraft | null = null;
 let countEditItem: string | null = null;
 let countDraft: CountDraft | null = null;
@@ -658,6 +659,7 @@ function getHunterGroup(item: string, data: SaveData) {
     hunterGroupByItem.get(item.toLowerCase());
 }
 
+// Rebuild the visible rows and preserve any edits in progress.
 function render(highlightItems?: Set<string>, data = getSaveData()) {
   captureGoalDraft();
   captureCountDraft();
@@ -669,6 +671,8 @@ function render(highlightItems?: Set<string>, data = getSaveData()) {
 
   updateTabToolbar(items.length > 0);
 
+  window.clearInterval(itemRateTimer);
+  itemRateTimer = undefined;
   tracker.innerHTML = "";
 
   if (activeSkillTab === "mining") {
@@ -877,6 +881,33 @@ function renderGoalFirst(
   }
 }
 
+// Refresh only the open editor's live values so typing and focus are unaffected.
+function showItemRate(row: HTMLElement, item: string, itemData: TrackedItem) {
+  const rateLabel = row.querySelector<HTMLElement>(".item-rate")!;
+  const etaLabel = row.querySelector<HTMLElement>(".goal-eta");
+  const remaining = (itemData.goal ?? 0) - itemData.count;
+
+  function refresh() {
+    const rate = getCurrentItemRate(item);
+    const rateText = rate === null ? "—" : formatPerHour(rate);
+    if (rateLabel.textContent !== rateText) rateLabel.textContent = rateText;
+    if (!etaLabel) return;
+
+    let eta = "—";
+    if (remaining <= 0) {
+      eta = "Reached";
+    } else if (rate !== null) {
+      const seconds = Math.ceil(remaining / rate * 3600);
+      eta = formatElapsed(seconds * 1000);
+    }
+    if (etaLabel.textContent !== eta) etaLabel.textContent = eta;
+  }
+
+  refresh();
+  itemRateTimer = window.setInterval(refresh, 1000);
+}
+
+// Render a tracked item with goal progress and optional editing controls.
 function renderItemRow(
   item: string,
   itemData: TrackedItem,
@@ -884,7 +915,7 @@ function renderItemRow(
 ) {
   const row = document.createElement("div");
   const settingsOpen = openSettingsItem === item;
-  const hasGoal = itemData.goal !== null;
+  const hasGoal = itemData.goal != null && itemData.goal > 0;
   const countEditing = settingsOpen && countEditItem === item;
   row.className = [
     "item-row",
@@ -970,8 +1001,12 @@ function renderItemRow(
 
     statsHtml = `
 		<div class="item-stats">
-			<span>Price: <strong>${unitPrice}</strong></span>
-			<span>Total value: <strong>${totalValue}</strong></span>
+			<span title="Items gained per active hour in this session">Current Per/Hr: <strong class="item-rate"></strong></span>
+			${hasGoal ? '<span title="Estimated active time remaining (hours:minutes:seconds)">Goal ETA: <strong class="goal-eta"></strong></span>' : ""}
+			<div class="item-prices">
+				<span>Price: <strong>${unitPrice}</strong></span>
+				<span>Total Value: <strong>${totalValue}</strong></span>
+			</div>
 		</div>
 	`;
   }
@@ -1029,6 +1064,7 @@ function renderItemRow(
   }
 
   tracker.appendChild(row);
+  if (settingsOpen) showItemRate(row, item, itemData);
 }
 
 function sortItems(items: string[], data: SaveData) {

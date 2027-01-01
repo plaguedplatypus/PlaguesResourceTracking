@@ -32,6 +32,7 @@ Tracks Invention material messages from disassembly and Divine Blessings, includ
 ### Goal Tracking
 
 - Set goals for any tracked item
+- Open an item to see your hourly rate for this session and the estimated time to reach a saved goal
 - Progress bars
 - Percentage completion
 - Goal reached indicator

@@ -395,6 +395,16 @@ function getRateHours(summary: Summary): number {
   return summary.activeMs > 0 ? summary.activeMs / 3600000 : 0;
 }
 
+// Use the current run even when the session window is displaying daily history.
+export function getCurrentItemRate(itemId: string): number | null {
+  const run = getSessionRun();
+  const count = run?.items[itemId]?.count;
+  if (!run || !count) return null;
+
+  const hours = getRateHours(getRun(run));
+  return hours > 0 ? count / hours : null;
+}
+
 export function refreshSession(): void {
   const root = sessionRoot;
   const viewWindow = root?.ownerDocument.defaultView;
@@ -865,7 +875,8 @@ function saveActivity(): void {
   }
 }
 
-function formatElapsed(ms: number): string {
+// Display a duration in hours, minutes and seconds without wrapping at midnight.
+export function formatElapsed(ms: number): string {
   const seconds = Math.floor(ms / 1000);
   return [
     Math.floor(seconds / 3600),
@@ -874,7 +885,8 @@ function formatElapsed(ms: number): string {
   ].map((part) => String(part).padStart(2, "0")).join(":");
 }
 
-function formatPerHour(value: number): string {
+// Round hourly item rates for display only.
+export function formatPerHour(value: number): string {
   return Number.isFinite(value) && value > 0 ? Math.round(value).toLocaleString() : "0";
 }
 
