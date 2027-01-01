@@ -10,6 +10,7 @@ const releaseHistory: ReleaseNote[] = [
 		title: "Item rates and goal estimates",
 		items: [
 			"Open an item to see its hourly rate based on time spent gathering that item this session.",
+			"Gathering timers run independently. Each pauses 30 seconds after you last gathered that item.",
 			"Set a goal to see how much longer you need to gather that item at its current rate.",
 			"Seren spirits and other passive rewards no longer interrupt gathering time or reset the 30-second idle timer.",
 			"Fixed chat detection and missed resource messages at 10pt, 12pt, 14pt and 16pt on 1440p displays.",

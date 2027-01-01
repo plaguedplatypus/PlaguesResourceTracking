@@ -195,7 +195,7 @@ function getItemActiveMs(id: string, now: number): number {
   return (itemActiveMs.get(id) ?? 0) + elapsedMs;
 }
 
-// Spirit rewards, incidental drops and unidentified items don't signal a change of activity.
+// Only a gathering gain can renew an item's gathering interval.
 function isGatheringGain(update: ItemUpdate): boolean {
   return !update.passive && update.skill !== "seren" && update.skill !== "other";
 }
@@ -206,20 +206,15 @@ function recordRunGains(run: Run, updates: ItemUpdate[], now: number): void {
   run.lastGainAt = now;
   run.seenAt = now;
 
-  if (updates.some(isGatheringGain)) {
-    for (const id of itemIntervals.keys()) {
-      itemActiveMs.set(id, getItemActiveMs(id, now));
-    }
-    itemIntervals.clear();
-  }
-
+  // Settle only the item gained. Other items keep their own 30-second windows.
   for (const update of updates) {
     const id = addItem(run.items, update, now);
     const previous = itemIntervals.get(id);
+    const passive = !isGatheringGain(update);
     // A bonus of the resource being gathered must not restart its idle clock.
-    if (previous && !previous.passive) continue;
+    if (passive && previous && !previous.passive) continue;
     if (previous) itemActiveMs.set(id, getItemActiveMs(id, now));
-    itemIntervals.set(id, { startedAt: now, passive: !isGatheringGain(update) });
+    itemIntervals.set(id, { startedAt: now, passive });
   }
 }
 

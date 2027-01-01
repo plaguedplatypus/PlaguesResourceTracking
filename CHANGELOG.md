@@ -4,7 +4,7 @@
 
 ### Additions
 
-- The item editor calculates each item’s hourly rate from time spent gathering it this session. Timing pauses when you switch gathering activities or go 30 seconds without a gathering gain.
+- The item editor tracks gathering time separately for each item. Each timer pauses after 30 seconds without gathering that item and resumes when you gather it again.
 - Seren spirits and other recognized passive rewards still count toward totals without pausing or restarting the gathering timer.
 - Items with a saved goal show the estimated gathering time remaining at that item’s rate or “Reached” once you meet the goal.
 

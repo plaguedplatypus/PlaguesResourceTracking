@@ -33,7 +33,7 @@ Tracks Invention material messages from disassembly and Divine Blessings, includ
 
 - Set goals for any tracked item
 - Open an item to see its hourly rate and goal ETA based on time spent gathering that item this session
-- Gathering time pauses when you switch activities or go 30 seconds without a gathering gain. Passive rewards such as Seren spirits don't reset the timer.
+- Each item’s timer pauses 30 seconds after you last gathered it and resumes on the next gain. Gathering other items and receiving passive rewards won’t reset it.
 - Progress bars
 - Percentage completion
 - Goal reached indicator
