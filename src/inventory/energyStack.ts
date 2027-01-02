@@ -51,25 +51,27 @@ function readQuantity(image: ImageData): number | null {
   return amount;
 }
 
-// A missing icon invalidates the location. Unreadable text invalidates only the count.
-export function readStack(image: ImageData, icon: ImageData) {
-  if (!Number.isFinite(simpleCompare(image, icon, iconX, iconY))) return null;
+// The icon changes as the stack grows. Keep the same baseline across variants in one slot.
+export function readStack(image: ImageData, icons: readonly ImageData[]) {
+  if (!icons.some(icon => Number.isFinite(simpleCompare(image, icon, iconX, iconY)))) return null;
   return { quantity: readQuantity(image) };
 }
 
 // Ignore unnumbered copies of the icon and avoid choosing between multiple visible stacks.
-export function findStack(screen: ImgRef, icon: ImageData) {
+export function findStack(screen: ImgRef, icons: readonly ImageData[]) {
   let found: { area: RectLike; quantity: number } | null = null;
-  for (const match of screen.findSubimage(icon)) {
-    const area = {
-      x: match.x - iconX, y: match.y - iconY,
-      width: textWidth, height: iconY + icon.height,
-    };
-    if (!screen.containsArea(area)) continue;
-    const stack = readStack(screen.toData(area.x, area.y, area.width, area.height), icon);
-    if (!stack?.quantity) continue;
-    if (found) return null;
-    found = { area, quantity: stack.quantity };
+  for (const icon of icons) {
+    for (const match of screen.findSubimage(icon)) {
+      const area = {
+        x: match.x - iconX, y: match.y - iconY,
+        width: textWidth, height: iconY + icon.height,
+      };
+      if (!screen.containsArea(area)) continue;
+      const quantity = readStack(screen.toData(area.x, area.y, area.width, area.height), icons)?.quantity;
+      if (!quantity) continue;
+      if (found) return null;
+      found = { area, quantity };
+    }
   }
   return found;
 }

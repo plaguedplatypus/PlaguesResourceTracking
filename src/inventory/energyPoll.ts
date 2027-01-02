@@ -3,13 +3,19 @@ import * as a1lib from "alt1/base";
 import { createPollTransaction, type GainsChanged } from "../tracking/resourceTracker";
 import { findStack, readStack } from "./energyStack";
 
-declare function require(moduleName: "./incandescent.data.png"): Promise<ImageData>;
-const images = a1lib.webpackImages({ energy: require("./incandescent.data.png") });
+declare function require(moduleName: `./incandescent${string}.data.png`): Promise<ImageData>;
+const images = a1lib.webpackImages({
+  large: require("./incandescent.data.png"),
+  medium: require("./incandescentMedium.data.png"),
+  small: require("./incandescentSmall.data.png"),
+  tiny: require("./incandescentTiny.data.png"),
+});
 const discoveryMs = 3000;
 const pollMs = 600;
 
 // The baseline belongs to one uninterrupted view of the stack and is never saved.
 export function createEnergyPoll(onChanged: GainsChanged) {
+  let icons: ImageData[] | undefined;
   let area: a1lib.RectLike | null = null;
   let previous: number | null = null;
   let timer: number | undefined;
@@ -26,8 +32,9 @@ export function createEnergyPoll(onChanged: GainsChanged) {
       reset();
       return 0;
     }
+    icons ??= Object.values(images.raw);
     if (!area) {
-      const found = findStack(a1lib.captureHoldFullRs(), images.energy);
+      const found = findStack(a1lib.captureHoldFullRs(), icons);
       if (found) {
         area = found.area;
         previous = found.quantity;
@@ -39,7 +46,7 @@ export function createEnergyPoll(onChanged: GainsChanged) {
       return 0;
     }
     const image = a1lib.capture(area);
-    const stack = image && readStack(image, images.energy);
+    const stack = image && readStack(image, icons);
     if (!stack) {
       reset();
       return 0;
