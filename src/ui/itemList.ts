@@ -92,7 +92,14 @@ export function createItemList(
       renderFarmingNotice();
     }
 
-    if (settings.activeTab === "divination" || settings.activeTab === "hunter") {
+    if (settings.activeTab === "divination") {
+      tracker.insertAdjacentHTML(
+        "beforeend",
+        `<div class="skill-tracking-notice" title="Keep the stack visible below 100K. Other Divination items require manual updates.">Auto-tracks Incandescent energy below 100K.</div>`,
+      );
+    }
+
+    if (settings.activeTab === "hunter") {
       renderManualTrackingNotice();
     }
 

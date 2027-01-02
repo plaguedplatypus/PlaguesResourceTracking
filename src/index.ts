@@ -1,5 +1,6 @@
 // Connect tracker views, settings, session data and Alt1 readers at startup.
 import { createChatPoll } from "./chat/chatPoll";
+import { createEnergyPoll } from "./inventory/energyPoll";
 import { settings } from "./trackerSettings";
 import { getSaveData } from "./trackerData";
 import { exportData, importData } from "./trackerBackup";
@@ -24,6 +25,7 @@ let messageTimer: number | undefined;
 const tabs = createSkillTabs(tracker, showMessage, refreshSettings);
 const preferences = createTrackerPreferences(tracker, tabs, refreshSettings);
 const chat = createChatPoll(tabs.render, refreshSettings, showMessage);
+const energy = createEnergyPoll(tabs.render);
 const settingsWindow = createSettingsWindow({
   // Combine live reader and session information with current preferences for the Settings window.
   getState: () => ({
@@ -64,8 +66,13 @@ refreshSettings();
 preferences.applyDisplay();
 tabs.render();
 chat.start();
+energy.start();
 window.addEventListener("pagehide", event => {
+  energy.stop();
   if (!event.persisted) chat.stop();
+});
+window.addEventListener("pageshow", event => {
+  if (event.persisted) energy.start();
 });
 
 if (window.alt1) {

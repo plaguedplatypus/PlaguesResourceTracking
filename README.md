@@ -14,8 +14,15 @@ Tracked resources are categorized into skill tabs when the chat message or item 
 - Woodcutting
 - Fishing
 - Archaeology
+- Divination
 - Invention
 - Seren Spirits
+
+### Incandescent energy
+
+Keep the stack visible in your inventory at the default interface scale. The coin pouch can stay hidden. The tracker counts increases after the first exact reading, including withdrawals or trades that raise the visible count. Decreases never subtract from your totals.
+
+Keep the stack below 100K. If the icon moves, disappears, or the quantity becomes unreadable or abbreviated, the next exact reading starts a new baseline. Gains during that gap cannot be recovered. Other Divination items still require manual updates.
 
 ### Session Tracking
 - Reopening the tracker recovers recent gains still visible in chat. Keep timestamps enabled and aligned with your local clock. Only readable times from the last 12 hours qualify for recovery.
@@ -83,8 +90,7 @@ Source: https://github.com/plaguedplatypus/PlaguesResourceTracking
 
 ## Limitations
 
-- The app can only track resources that produce readable chatbox messages.
-- Some resources go directly to inventory without a chat message and cannot be tracked automatically.
+- Most automatic tracking requires readable chat messages. Incandescent energy is the only resource tracked directly from an inventory stack.
 - Mining is only trackable when using Porters or Grace of the Elves.
 - Some Woodcutting resources may be approximate when gathered directly to inventory without porter messages.
 - Farming, herbs, Herblore, and general loot tracking are not currently supported though may still appear in the "ALL" tab.

@@ -5,6 +5,7 @@
 ## Automatic gains
 
 - `chat/chatPoll.ts` owns discovery, selection and the two 600 ms reader intervals. The dialog reader starts 300 ms after chat polling begins. Find Chat only rediscovers boxes. It never starts a second polling loop.
+- `inventory/energyPoll.ts` runs independently of chat. It searches for Incandescent energy every three seconds until located, then samples only the slot every 600 ms. `inventory/energyStack.ts` matches the icon below the quantity and reads complete yellow digits at native scale. A lost icon or unreadable quantity breaks the comparison between reads. Only positive differences enter a poll transaction, using capture time without a chat history entry.
 - `tracking/resourceTracker.ts` applies parsed gains to one tracker snapshot per poll. Each message retains its own timestamp and source-specific item ID. The poll commits completed gains in a finally block. Dialog gains use the same transaction with capture time.
 - `tracking/processedMessages.ts` handles the short OCR overlap history and the saved gain identifiers. Keep those separate from OCR alignment state when changing chatboxes.
 - Manual additions and count edits go directly to tracker data and never enter the automatic gain transaction.

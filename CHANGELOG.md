@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.21
+
+### Additions
+
+- Added experimental tracking for Incandescent energy in the visible inventory, even when the coin pouch is hidden. Only increases after the first exact count contribute to Divination totals and session rates.
+- Tracking pauses when the stack disappears or its count is abbreviated at 100K. The next exact count becomes the new starting point.
+
 ## 1.20
 
 ### Changes

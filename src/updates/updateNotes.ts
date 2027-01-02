@@ -7,6 +7,15 @@ type ReleaseNote = {
 
 const releaseHistory: ReleaseNote[] = [
 	{
+		version: "v1.21",
+		title: "Incandescent energy inventory tracking",
+		items: [
+			"Experimental Divination tracking counts increases in your visible Incandescent energy stack. The coin pouch can stay hidden.",
+			"Keep the stack below 100K. After a move, an unreadable count or an abbreviated stack, the next exact count sets a new starting point.",
+			"Any visible increase can count, including withdrawals. Other Divination items still require manual updates.",
+		],
+	},
+	{
 		version: "v1.20",
 		title: "Tracker maintenance",
 		items: [
